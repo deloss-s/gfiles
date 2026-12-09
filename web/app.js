@@ -200,7 +200,7 @@ async function init() {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
     const d = await me.json();
-    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null });
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null, videoThumbs: !!d.videoThumbs });
     boot();
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
@@ -214,6 +214,7 @@ async function initShare(token) {
     if (!r.ok) return showShareError(d.error || 'This link is not available');
     S.share = { token, ...d };
     S.office = d.office || null;
+    S.videoThumbs = !!d.videoThumbs;
     Object.assign(S, { user: '', readOnly: d.readOnly, noAuth: true, layout: localStorage.getItem('gf.layout') || 'list' });
     boot();
   } catch (e) {
@@ -663,6 +664,11 @@ function renderGrid() {
       let thumb;
       if (t === 'image' && S.route.view !== 'trash' && BROWSER_IMAGE.has(extOf(it.name))) {
         thumb = `<img loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false">`;
+      } else if (t === 'video' && S.videoThumbs && S.route.view !== 'trash') {
+        // Frame from the server (ffmpeg); if there is none the plain tile shows through.
+        thumb = `<span class="play" style="background:${T.color}">${icon('play')}</span>
+          <img class="vthumb" loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false" onerror="this.remove()">
+          <span class="play on-thumb">${icon('play')}</span>`;
       } else {
         thumb = (t === 'video' ? `<span class="play" style="background:${T.color}">${icon('play')}</span>` : icon(T.icon, 'big-icon', `color:${T.color}`)) +
           (extOf(it.name) ? `<span class="ext-label">${esc(extOf(it.name).slice(0, 5))}</span>` : '');
@@ -1212,7 +1218,7 @@ function bindContent() {
       return;
     }
     if (S.multi) { clickSelect(i, { ctrlKey: true, shiftKey: e.shiftKey }); return; }
-    if (S.openClick === 'single' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !(isTouch && S.selected.size)) { openItem(it); return; }
+    if (S.openClick === 'single' && !e.ctrlKey && !e.metaKey && !e.shiftKey) { openItem(it); return; }
     clickSelect(i, e);
   });
   el.addEventListener('dblclick', e => {
@@ -1251,7 +1257,7 @@ function clickSelect(i, e) {
     const [a, b] = [Math.min(S.anchor, i), Math.max(S.anchor, i)];
     if (!(e.ctrlKey || e.metaKey)) S.selected.clear();
     for (let k = a; k <= b; k++) S.selected.add(itemKey(S.list[k]));
-  } else if (e.ctrlKey || e.metaKey || (isTouch && S.selected.size)) {
+  } else if (e.ctrlKey || e.metaKey) {
     S.selected.has(key) ? S.selected.delete(key) : S.selected.add(key);
     S.anchor = i;
   } else {

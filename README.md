@@ -26,6 +26,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - Rename, move and copy (folder picker dialog, Ctrl+C/X/V), download (folders and multi-selection are zipped on the fly)
 - Trash with restore and "Undo" after delete; items are purged automatically after 30 days
 - The whole storage is indexed at startup (in parallel) and once a day (`GFILES_INDEX_INTERVAL`); changes made through GFiles or outside of it are picked up on the fly
+- Previews in the grid for photos and videos (a frame grabbed with ffmpeg, cached)
 - Exact folder sizes in the list, counted like `du --apparent-size` (a hard-linked file counts once); disk usage meter like `df` with index status in the sidebar (hover it to see when the last index ran)
 - Fast indexed search: partial names (several words in any order), suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
 - "Starred" in the sidebar: a view of starred folders plus a collapsible list of them, reordered by drag & drop

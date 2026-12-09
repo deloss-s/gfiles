@@ -291,7 +291,7 @@ func (a *App) handleShareMeta(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, map[string]any{
 		"name": v.Name, "isDir": v.IsDir, "size": v.Size,
 		"perm": sh.Perm, "readOnly": sh.Perm != "edit" || a.cfg.ReadOnly, "expires": sh.Expires,
-		"office": a.officeInfo(),
+		"office": a.officeInfo(), "videoThumbs": a.videoThumbs(),
 	})
 }
 
