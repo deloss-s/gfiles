@@ -200,7 +200,7 @@ async function init() {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
     const d = await me.json();
-    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '' });
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null });
     boot();
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
@@ -213,6 +213,7 @@ async function initShare(token) {
     const d = await r.json().catch(() => ({}));
     if (!r.ok) return showShareError(d.error || 'This link is not available');
     S.share = { token, ...d };
+    S.office = d.office || null;
     Object.assign(S, { user: '', readOnly: d.readOnly, noAuth: true, layout: localStorage.getItem('gf.layout') || 'list' });
     boot();
   } catch (e) {
@@ -1020,7 +1021,7 @@ function bindShell() {
   bindContent();
   bindDnD();
   bindKeys();
-  window.addEventListener('focus', () => { if (!document.querySelector('.viewer, .scrim') && !S.loading) reload(); });
+  window.addEventListener('focus', () => { if (!document.querySelector('.viewer, .scrim, .office') && !S.loading) reload(); });
   window.addEventListener('beforeunload', e => {
     if (uploads.active() || viewerDirty()) { e.preventDefault(); e.returnValue = ''; }
   });
@@ -1304,6 +1305,7 @@ function openItem(it) {
   if (!it) return;
   if (it.trashId) { toast('To open this item, restore it from the trash', { action: S.readOnly ? null : { label: 'Restore', fn: () => restoreTrash([it]) } }); return; }
   if (it.isDir) { location.hash = driveHash(it.path); return; }
+  if (isOffice(it)) { openOffice(it); return; }
   const files = S.list.filter(x => !x.isDir);
   openViewer(files, Math.max(0, files.findIndex(x => x.path === it.path)));
 }
@@ -2044,6 +2046,82 @@ function downloadQr(url, name) {
 // ---------- viewer & editor ----------
 let viewer = null;
 function viewerDirty() { return viewer?.dirty; }
+
+// ---------- ONLYOFFICE ----------
+// Documents, spreadsheets, presentations and PDFs open in ONLYOFFICE Docs
+// (when the server has GFILES_ONLYOFFICE_URL) on a full-screen page of our own.
+let office = null;
+const isOffice = it => !!S.office && !it.isDir && !it.trashId && S.office.exts.includes(extOf(it.name));
+
+function loadScript(src) {
+  return new Promise((ok, fail) => {
+    if (document.querySelector(`script[src="${CSS.escape(src)}"]`) && window.DocsAPI) return ok();
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = ok;
+    s.onerror = () => { s.remove(); fail(new Error('ONLYOFFICE is not reachable')); };
+    document.head.appendChild(s);
+  });
+}
+
+async function openOffice(it) {
+  closeMenus();
+  if (office) closeOffice();
+  const el = document.createElement('div');
+  el.className = 'office';
+  el.innerHTML = `<header class="o-top">
+      <button class="icon-btn" data-o="close" title="Back to files">${icon('back')}</button>
+      ${typeIcon(it)}<div class="o-title"><span class="nm" title="${esc(it.name)}">${esc(it.name)}</span><span class="o-state"></span></div>
+      <button class="icon-btn" data-o="download" title="Download">${icon('download')}</button>
+    </header>
+    <div class="o-body"><div class="o-msg"><div class="spinner"></div><span>Opening ${esc(it.name)}…</span></div><div id="oo-editor"></div></div>`;
+  document.body.appendChild(el);
+  office = { el, it, editor: null, changed: false };
+  history.pushState({ office: true }, '');
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-o]');
+    if (!b) return;
+    if (b.dataset.o === 'close') history.back();
+    if (b.dataset.o === 'download') download([it]);
+  });
+  const state = txt => { const s = $('.o-state', el); if (s) s.textContent = txt; };
+  try {
+    const dark = document.documentElement.classList.contains('dark');
+    const mobile = isTouch && innerWidth < 700;
+    const d = await api('GET', `/api/office/config?path=${enc(it.path)}&theme=${dark ? 'dark' : 'light'}&type=${mobile ? 'mobile' : 'desktop'}`);
+    await loadScript(d.api);
+    if (office?.el !== el) return; // closed meanwhile
+    state(d.edit ? '' : 'View only');
+    office.editor = new window.DocsAPI.DocEditor('oo-editor', {
+      ...d.config, width: '100%', height: '100%',
+      events: {
+        onAppReady: () => el.classList.add('ready'),
+        onDocumentStateChange: e => {
+          if (e.data) { office.changed = true; state('Saving…'); } else state(office.changed ? 'All changes saved' : '');
+        },
+        onError: e => toast(`ONLYOFFICE: ${e.data?.errorDescription || 'error'}`),
+        onRequestClose: () => history.back(),
+      },
+    });
+  } catch (err) {
+    if (office?.el !== el) return;
+    $('.o-msg', el).innerHTML = `${icon('error', '', 'width:40px;height:40px;color:var(--danger)')}
+      <b>Can't open this file in ONLYOFFICE</b><span>${esc(err.message || String(err))}</span>
+      <button class="btn tonal" data-o="download">${icon('download')} Download instead</button>`;
+  }
+}
+
+function closeOffice() {
+  if (!office) return;
+  try { office.editor?.destroyEditor(); } catch { /* already gone */ }
+  office.el.remove();
+  const changed = office.changed;
+  office = null;
+  // ONLYOFFICE saves a few seconds after the editor closes.
+  reload();
+  if (changed) setTimeout(reload, 6000);
+}
+window.addEventListener('popstate', () => { if (office) closeOffice(); });
 
 function openViewer(files, index, edit = false) {
   closeMenus();

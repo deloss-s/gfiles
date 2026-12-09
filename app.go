@@ -98,6 +98,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/shares/update", a.requireWrite(a.handleShareUpdate))
 	mux.HandleFunc("POST /api/shares/delete", a.requireWrite(a.handleShareDelete))
 	a.shareRoutes(mux)
+	a.officeRoutes(mux)
 }
 
 // ---------- path helpers ----------

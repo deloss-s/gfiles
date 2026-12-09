@@ -32,6 +32,11 @@ type Config struct {
 	// Base URL used in share links, e.g. https://files.example.com
 	// (empty = the address the browser is using).
 	PublicURL string
+	// ONLYOFFICE Docs: its public address and JWT secret (empty URL = off), and
+	// optionally the address ONLYOFFICE uses to reach GFiles (default PublicURL).
+	OfficeURL       string
+	OfficeSecret    string
+	OfficeGFilesURL string
 }
 
 func env(key, def string) string {
@@ -61,7 +66,15 @@ func loadConfig() *Config {
 		Name:     os.Getenv("GFILES_NAME"),
 		PublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("GFILES_PUBLIC_URL")), "/"),
 
+		OfficeURL:       strings.TrimRight(strings.TrimSpace(os.Getenv("GFILES_ONLYOFFICE_URL")), "/"),
+		OfficeSecret:    os.Getenv("GFILES_ONLYOFFICE_SECRET"),
+		OfficeGFilesURL: strings.TrimRight(strings.TrimSpace(os.Getenv("GFILES_ONLYOFFICE_GFILES_URL")), "/"),
+
 		IndexInterval: 24 * time.Hour,
+	}
+	if c.OfficeURL != "" && c.OfficeSecret == "" {
+		log.Printf("ONLYOFFICE is off: GFILES_ONLYOFFICE_URL is set but GFILES_ONLYOFFICE_SECRET is empty")
+		c.OfficeURL = ""
 	}
 	if d, err := time.ParseDuration(os.Getenv("GFILES_INDEX_INTERVAL")); err == nil {
 		c.IndexInterval = d
