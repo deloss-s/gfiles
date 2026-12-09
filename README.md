@@ -29,6 +29,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - Exact folder sizes in the list, counted like `du --apparent-size` (a hard-linked file counts once); disk usage meter like `df` with index status in the sidebar (hover it to see when the last index ran)
 - Fast indexed search: partial names (several words in any order), suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
 - "Starred" in the sidebar: a view of starred folders plus a collapsible list of them, reordered by drag & drop
+- Office files in the browser through [ONLYOFFICE Docs](https://www.onlyoffice.com/docs) (optional): Word, Excel and PowerPoint formats and PDF open in an editor inside GFiles and are saved back in place; co-editing; works through share links too (view-only or editable)
 - Share links for people without an account: view & download only, or edit too (upload, new folder, rename, move, delete to trash); optional expiry (an hour, a day, a week, a month or a date); QR code for every link (downloadable as PNG); a "Share links" section to manage them; shared items get a link icon in the list
 - Full breadcrumb path to the current folder
 - Viewer: images, video, audio, PDF, text/code with line numbers, rendered Markdown; ← → navigation
@@ -52,9 +53,22 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 | `GFILES_TRASH_TTL` | `720h` | How long items stay in the trash (`0` keeps them forever) |
 | `GFILES_NAME` | folder name | Storage name shown in the sidebar |
 | `GFILES_PUBLIC_URL` | — | Base URL for share links, e.g. `https://files.example.com` (empty = the address in the browser) |
+| `GFILES_ONLYOFFICE_URL` | — | ONLYOFFICE Docs address, e.g. `https://office.example.com` (empty = off) |
+| `GFILES_ONLYOFFICE_SECRET` | — | ONLYOFFICE JWT secret (`JWT_SECRET` of the documentserver container) |
+| `GFILES_ONLYOFFICE_GFILES_URL` | `GFILES_PUBLIC_URL` | Address ONLYOFFICE uses to reach GFiles |
 | `GFILES_INDEX_INTERVAL` | `24h` | Full re-index interval (`0` indexes only at startup) |
 
 Service data (trash, thumbnail cache, starred folders, share links) is kept in `<GFILES_ROOT>/.gfiles` and is hidden in the UI.
+
+## ONLYOFFICE
+
+Set `GFILES_ONLYOFFICE_URL` and `GFILES_ONLYOFFICE_SECRET` (the `JWT_SECRET` of the documentserver container).
+ONLYOFFICE must be able to reach GFiles at `GFILES_PUBLIC_URL` (or `GFILES_ONLYOFFICE_GFILES_URL`): it downloads
+files from `/office/file` and posts saved versions to `/office/callback`. If that address resolves to a private IP,
+allow it in ONLYOFFICE (`ALLOW_PRIVATE_IP_ADDRESS=true` on the documentserver container).
+
+Editable in place: docx, docm, odt, xlsx, xlsm, ods, pptx, pptm, odp, pdf. Older formats (doc, xls, ppt, rtf…)
+open read-only.
 
 ## Share links
 

@@ -120,5 +120,5 @@ func (a *App) handleMe(w http.ResponseWriter, r *http.Request) {
 		jsonError(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	writeJSON(w, map[string]any{"user": u, "readOnly": a.cfg.ReadOnly, "noAuth": a.cfg.NoAuth, "publicUrl": a.cfg.PublicURL})
+	writeJSON(w, map[string]any{"user": u, "readOnly": a.cfg.ReadOnly, "noAuth": a.cfg.NoAuth, "publicUrl": a.cfg.PublicURL, "office": a.officeInfo()})
 }
