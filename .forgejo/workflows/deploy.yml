@@ -16,6 +16,10 @@ env:
   # container): it must contain GFILES_STACK_DIR and is moved into that folder.
   BOOT_ENV: /opt/gfiles/.env
 
+defaults:
+  run:
+    shell: bash
+
 jobs:
   deploy:
     runs-on: docker
@@ -41,9 +45,18 @@ jobs:
         run: |
           envval() { sed -n "s/^$1=//p" | tail -n 1 | sed "s/^[\"']//; s/[\"']$//"; }
           boot="docker run --rm -i -v $(dirname "$BOOT_ENV"):/boot:ro alpine:3.22"
+          labels="$(docker inspect gfiles 2>/dev/null | jq -c '.[0].Config.Labels // {}' || echo '{}')"
           # 1) the label the running container got from GFILES_STACK_DIR
-          stack="$(docker inspect gfiles 2>/dev/null | jq -r '.[0].Config.Labels["gfiles.stack-dir"] // empty' || true)"
-          # 2) first deploy: GFILES_STACK_DIR in the bootstrap file
+          stack="$(jq -r '.["gfiles.stack-dir"] // empty' <<<"$labels")"
+          # 2) the folder `docker compose up` was run in by hand (has a .env)
+          if [ -z "$stack" ]; then
+            wd="$(jq -r '.["com.docker.compose.project.working_dir"] // empty' <<<"$labels")"
+            case "$wd" in
+              # --mount (not -v): fails instead of creating a missing host folder
+              /*) if docker run --rm --mount "type=bind,src=$wd,dst=/stack,readonly" alpine:3.22 test -f /stack/.env 2>/dev/null; then stack="$wd"; fi ;;
+            esac
+          fi
+          # 3) older installs: GFILES_STACK_DIR in the bootstrap file
           if [ -z "$stack" ] && $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
             stack="$($boot cat "/boot/$(basename "$BOOT_ENV")" | envval GFILES_STACK_DIR)"
           fi
@@ -51,7 +64,7 @@ jobs:
             /*) echo "Stack folder: $stack" ;;
             *)
               if ! $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
-                echo "::error::Stack folder unknown: the running container has no gfiles.stack-dir label and $BOOT_ENV does not exist on the Docker host. Create it from .env.example (with GFILES_STACK_DIR) and run again"
+                echo "::error::Stack folder unknown: no gfiles container started from a stack folder, and no $BOOT_ENV. Put docker-compose.yml and .env (see .env.example) into a folder on the Docker host, run docker compose up -d there once, then run this again"
               elif [ -n "$stack" ]; then
                 echo "::error::GFILES_STACK_DIR in $BOOT_ENV must be an absolute path, got: $stack"
               else
@@ -78,7 +91,9 @@ jobs:
       - name: Build and start
         run: |
           docker compose version
-          docker compose up -d --build --remove-orphans
+          # Build from this checkout (compose would fetch GFILES_SOURCE instead).
+          docker build -t gfiles:latest .
+          docker compose up -d --no-build --remove-orphans
           docker image prune -f
 
       - name: Health check

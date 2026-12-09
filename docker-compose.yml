@@ -1,12 +1,17 @@
-# Source of truth: this file in the repository. Each deploy copies it to the stack
-# folder on the Docker host (GFILES_STACK_DIR) next to .env, so there `docker compose up -d`, `logs`,
-# `restart` etc. work as for any other stack (without --build: the image is built
-# by the deploy, the source code is not in that folder).
+# GFiles stack. Put this file and a .env (see .env.example) into a folder on the
+# Docker host and run `docker compose up -d` there: the image is built straight from
+# the git repository (GFILES_SOURCE), no checkout needed. Rebuild with
+# `docker compose up -d --build`.
+#
+# The Forgejo deploy finds that folder by itself (labels of the running container),
+# builds the image from the commit it runs on, and refreshes this file there.
 name: gfiles
 
 services:
   gfiles:
-    build: .
+    build:
+      # A git URL (repo#branch) or a local folder with the source.
+      context: ${GFILES_SOURCE:-https://github.com/deloss-s/gfiles.git#main}
     image: gfiles:latest
     container_name: gfiles
     restart: unless-stopped
