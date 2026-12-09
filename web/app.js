@@ -21,6 +21,8 @@ const ICONS = {
   drive: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
   recent: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
   star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  checklist: 'M22 7h-9v2h9V7zm0 8h-9v2h9v-2zM5.54 11L2 7.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41L5.54 11zm0 8L2 15.46l1.41-1.41 2.12 2.12 4.24-4.24 1.41 1.41L5.54 19z',
+  settings: 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58c.18-.14.23-.41.12-.61l-1.92-3.32c-.12-.22-.37-.29-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54c-.04-.24-.24-.41-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96c-.22-.08-.47 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58c-.18.14-.23.41-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61l-2.01-1.58zM12 15.6c-1.98 0-3.6-1.62-3.6-3.6s1.62-3.6 3.6-3.6 3.6 1.62 3.6 3.6-1.62 3.6-3.6 3.6z',
   density: 'M3 5h18v2H3V5zm0 6h18v2H3v-2zm0 6h18v2H3v-2z',
   pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
   tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
@@ -173,6 +175,9 @@ const S = {
   searchTotal: 0,
   share: null, // set on public /s/<token> pages
   pinsCollapsed: localStorage.getItem('gf.pinsCollapsed') === '1',
+  multi: false, // "Multiple select" mode: clicks toggle items
+  openClick: localStorage.getItem('gf.openClick') || (isTouch ? 'single' : 'double'),
+  publicUrl: '',
 };
 const VIEWS = {
   drive: { title: 'My Drive', icon: 'drive' },
@@ -195,7 +200,7 @@ async function init() {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
     const d = await me.json();
-    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth });
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '' });
     boot();
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
@@ -384,7 +389,7 @@ function route() {
   const viewChanged = r.view !== S.route.view || r.path !== S.route.path;
   S.route = r;
   if (r.view === 'drive') S.lastDrivePath = r.path;
-  if (changed) { S.selected.clear(); S.anchor = -1; S.searchSorted = false; }
+  if (changed) { S.selected.clear(); S.anchor = -1; S.searchSorted = false; S.multi = false; }
   if (viewChanged) S.filter = '';
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.view === r.view));
   const input = $('.search input');
@@ -519,7 +524,8 @@ function renderToolbar() {
     }
     el.innerHTML = `<div class="selbar">
       <button class="icon-btn" data-sel="clear" title="Clear selection">${icon('close')}</button>
-      <span class="count">${sel.length} selected</span>${btns}</div>`;
+      <span class="count">${sel.length} selected</span>
+      ${sel.length < S.list.length ? `<button class="btn text" data-sel="all">Select all</button>` : ''}${btns}</div>`;
     return;
   }
   if (v === 'trash') {
@@ -589,11 +595,12 @@ function renderContent() {
   if (S.loading) { el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; return; }
   if (S.error) { el.innerHTML = `<div class="empty">${EMPTY_ART}<h3>Couldn’t open this folder</h3><p>${esc(S.error)}</p></div>`; return; }
   if (!S.list.length) { el.innerHTML = renderEmpty(); return; }
+  el.classList.toggle('multi', S.multi);
   el.innerHTML = S.route.view === 'shares' ? renderShares() : S.layout === 'list' ? renderList() : renderGrid();
 }
 
 const dfExp = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-const shareUrl = sh => `${location.origin}/s/${sh.id}`;
+const shareUrl = sh => `${S.publicUrl || location.origin}/s/${sh.id}`;
 function expiryText(sh) {
   if (!sh.expires) return 'Never';
   return (sh.expired ? 'Expired ' : '') + dfExp.format(new Date(sh.expires * 1000));
@@ -620,6 +627,7 @@ function sortLabel() {
   return { name: 'Name', modTime: S.route.view === 'trash' ? 'Date deleted' : 'Last modified', size: 'File size' }[S.sort.key];
 }
 
+const CK = `<span class="ck">${icon('check', 'xs')}</span>`;
 const sizeText = it => (it.isDir ? (it.size >= 0 ? fmtSize(it.size) : '—') : fmtSize(it.size));
 
 function summaryLine() {
@@ -641,7 +649,7 @@ function renderGrid() {
     html += `<div class="section-title">Folders${sortBtn}</div><div class="folders">`;
     html += folders.map(([it, i]) => `
       <div class="folder item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        ${icon('folder')}<div class="fmeta"><span class="name">${esc(it.name)}</span><span class="sub">${sizeText(it)}</span></div>
+        ${CK}${icon('folder')}<div class="fmeta"><span class="name">${esc(it.name)}</span><span class="sub">${sizeText(it)}</span></div>
         ${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}
         <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button>
       </div>`).join('');
@@ -661,7 +669,7 @@ function renderGrid() {
       const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 10%, var(--surface-1))"`;
       return `
       <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.shared ? icon('link', 'star-badge link-badge') : ''}
+        <div class="card-head">${CK}${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.shared ? icon('link', 'star-badge link-badge') : ''}
           <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></div>
         <div class="card-thumb"${tint}>${thumb}</div>
         <div class="meta"><span>${fmtDate(it.modTime)}</span><span>${fmtSize(it.size)}</span></div>
@@ -700,7 +708,7 @@ function renderList() {
     const ext = extOf(it.name), kind = t === 'other' ? 'file' : TYPES[t].label.toLowerCase();
     const typeName = it.isDir ? 'Folder' : kind === ext ? ext.toUpperCase() : (ext ? ext.toUpperCase() + ' ' : '') + kind;
     return `<tr class="item${cls(it)}" data-i="${i}" ${drag}>
-      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}</div></td>
+      <td class="name-cell" title="${esc(it.name)}"><div>${CK}${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}</div></td>
       ${loc}<td class="date">${fmtDate(it.modTime)}</td><td class="type">${esc(typeName)}</td><td class="size">${sizeText(it)}</td>
       <td class="act"><button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></td></tr>`;
   }).join('');
@@ -708,6 +716,8 @@ function renderList() {
 }
 
 function updateSelection() {
+  if (S.multi && !S.selected.size) S.multi = false;
+  $('.content').classList.toggle('multi', S.multi);
   $$('.content .item').forEach(el => {
     const it = S.list[+el.dataset.i];
     if (it) el.classList.toggle('selected', S.selected.has(itemKey(it)));
@@ -1093,9 +1103,36 @@ function toggleSidebar() {
 }
 
 function openAccountMenu(anchor) {
-  const items = [{ label: S.user + (S.readOnly ? ' (read-only)' : ''), icon: 'drive', disabled: true }];
-  if (!S.noAuth) items.push('-', { label: 'Sign out', icon: 'logout', fn: async () => { await api('POST', '/api/logout').catch(() => {}); location.hash = ''; showLogin(); } });
+  const items = [{ label: S.user + (S.readOnly ? ' (read-only)' : ''), icon: 'drive', disabled: true }, '-',
+    { label: 'Settings', icon: 'settings', fn: settingsDialog }];
+  if (!S.noAuth) items.push({ label: 'Sign out', icon: 'logout', fn: async () => { await api('POST', '/api/logout').catch(() => {}); location.hash = ''; showLogin(); } });
   openMenu(items, anchor, { alignRight: true });
+}
+
+function startMulti() {
+  S.multi = true;
+  updateSelection();
+  toast('Click items to add or remove them. Press Esc or ✕ to finish.');
+}
+
+function settingsDialog() {
+  const opt = (v, title, sub) => `<label class="radio-card"><input type="radio" name="click" value="${v}" ${S.openClick === v ? 'checked' : ''}>
+    <span class="rc-dot"></span><span class="rc-text"><b>${title}</b><small>${sub}</small></span></label>`;
+  dialog(`<form class="dialog settings"><h2>Settings</h2>
+    <div class="set-title">Open files and folders with</div>
+    ${opt('single', 'One click', 'A click opens the item. Ctrl/⌘- or Shift-click, the context menu or “Multiple select” select items.')}
+    ${opt('double', 'Double click', 'A click selects the item, a double click opens it.')}
+    <p class="hint">Saved in this browser.</p>
+    <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Save</button></div></form>`,
+  (d, done) => {
+    $('[data-x]', d).onclick = () => done(null);
+    d.onsubmit = e => { e.preventDefault(); done(d.click.value); };
+  }).then(v => {
+    if (!v) return;
+    S.openClick = v;
+    localStorage.setItem('gf.openClick', v);
+    toast('Settings saved');
+  });
 }
 
 function openNewMenu(anchor, here) {
@@ -1171,12 +1208,13 @@ function bindContent() {
       openItemMenu(e.target.closest('[data-more]'));
       return;
     }
-    if (isTouch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !S.selected.size) { openItem(it); return; }
+    if (S.multi) { clickSelect(i, { ctrlKey: true, shiftKey: e.shiftKey }); return; }
+    if (S.openClick === 'single' && !e.ctrlKey && !e.metaKey && !e.shiftKey && !(isTouch && S.selected.size)) { openItem(it); return; }
     clickSelect(i, e);
   });
   el.addEventListener('dblclick', e => {
     const itemEl = e.target.closest('.item');
-    if (!itemEl || e.target.closest('[data-more]')) return;
+    if (!itemEl || e.target.closest('[data-more]') || S.multi || S.openClick === 'single') return;
     openItem(S.list[+itemEl.dataset.i]);
   });
   el.addEventListener('contextmenu', e => {
@@ -1296,6 +1334,7 @@ function openItemMenu(anchor) {
     if (owner && !ro && dirs.length === sel.length) items.push({ label: allPinned ? 'Unstar' : 'Star', icon: 'pin', kbd: 'S', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
     if (owner && !ro && one) items.push({ label: one.shared ? 'Manage share link' : 'Create share link', icon: 'link', fn: () => shareDialog(one) });
     if (owner) items.push({ label: 'Copy path', icon: 'copy', fn: () => copyText(sel.map(s => s.path).join('\n')) });
+    if (!S.multi && S.list.length > 1) items.push({ label: 'Multiple select', icon: 'checklist', fn: startMulti });
     if (!ro) items.push('-', { label: 'Move to trash', icon: 'trash', kbd: 'Delete', fn: () => trash(sel) });
   }
   if (items.length) openMenu(items, anchor);
@@ -1305,6 +1344,7 @@ function selectionAction(act, btn) {
   const sel = selectedItems();
   switch (act) {
     case 'clear': S.selected.clear(); updateSelection(); break;
+    case 'all': S.selected = new Set(S.list.map(itemKey)); if (S.list.length > 1) S.multi = true; updateSelection(); break;
     case 'download': download(sel); break;
     case 'move': moveDialog(sel, false); break;
     case 'delete': trash(sel); break;

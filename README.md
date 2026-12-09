@@ -51,6 +51,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 | `GFILES_READONLY` | `false` | Read-only mode |
 | `GFILES_TRASH_TTL` | `720h` | How long items stay in the trash (`0` keeps them forever) |
 | `GFILES_NAME` | folder name | Storage name shown in the sidebar |
+| `GFILES_PUBLIC_URL` | — | Base URL for share links, e.g. `https://files.example.com` (empty = the address in the browser) |
 | `GFILES_INDEX_INTERVAL` | `24h` | Full re-index interval (`0` indexes only at startup) |
 
 Service data (trash, thumbnail cache, starred folders, share links) is kept in `<GFILES_ROOT>/.gfiles` and is hidden in the UI.
