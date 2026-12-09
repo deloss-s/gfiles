@@ -57,6 +57,21 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check deploy settings
+        env:
+          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          missing=""
+          [ -n "$DEPLOY_USER" ] || missing="$missing DEPLOY_USER"
+          [ -n "$SSH_KEY" ] || missing="$missing DEPLOY_SSH_KEY"
+          [ -n "$REGISTRY_TOKEN" ] || missing="$missing REGISTRY_TOKEN"
+          if [ -n "$missing" ]; then
+            echo "::error::Not set in repo Settings → Actions → Secrets:$missing"
+            exit 1
+          fi
+
       - name: Prepare SSH
         env:
           SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -76,7 +91,7 @@ jobs:
       - name: Deploy
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'docker-host' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/gfiles' }}
           REGISTRY_USER: ${{ secrets.REGISTRY_USER || github.actor }}
@@ -116,7 +131,7 @@ jobs:
       - name: Health check
         env:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'docker-host' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
           DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: |
           SSH="ssh -i $HOME/.ssh/id_deploy -p $DEPLOY_PORT -o BatchMode=yes $DEPLOY_USER@$DEPLOY_HOST"

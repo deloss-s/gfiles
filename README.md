@@ -79,7 +79,7 @@ container:
 |---|---|---|---|
 | `REGISTRY_TOKEN` | secret | да | Токен доступа Forgejo с правом `write:package` |
 | `REGISTRY_USER` | secret | нет | Пользователь реестра (по умолчанию — автор push) |
-| `DEPLOY_USER` | secret | да | SSH-пользователь (в группе `docker`) |
+| `DEPLOY_USER` | secret или variable | да | SSH-пользователь на docker-host (в группе `docker`) |
 | `DEPLOY_SSH_KEY` | secret | да | Приватный SSH-ключ |
 | `DEPLOY_KNOWN_HOSTS` | secret | нет | Строка known_hosts; если нет — `ssh-keyscan` |
 | `GFILES_PASSWORD` | secret | нет* | Пароль входа; если задан, CI перезаписывает `.env` на сервере |
