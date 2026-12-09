@@ -607,7 +607,9 @@ td.perm .tag { margin-left: 0; }
 .office .o-title .nm { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .office .o-state { color: var(--text-2); font-size: 13px; white-space: nowrap; }
 .office .o-body { flex: 1; position: relative; min-height: 0; }
-.office #oo-editor, .office .o-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
-.office .o-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--text-2); text-align: center; padding: 24px; z-index: 1; background: var(--surface-1); }
+.office #oo-editor, .office .o-body iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; z-index: 1; }
+/* The spinner sits under the editor frame, so ONLYOFFICE's own loader and error messages show on top. */
+.office .o-msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; color: var(--text-2); text-align: center; padding: 24px; z-index: 0; background: var(--surface-1); }
+.office .o-msg.err { z-index: 2; }
 .office .o-msg b { color: var(--text); font-size: 16px; }
 .office.ready .o-msg { display: none; }

@@ -2105,6 +2105,8 @@ async function openOffice(it) {
     });
   } catch (err) {
     if (office?.el !== el) return;
+    $('#oo-editor', el)?.remove();
+    $('.o-msg', el).classList.add('err');
     $('.o-msg', el).innerHTML = `${icon('error', '', 'width:40px;height:40px;color:var(--danger)')}
       <b>Can't open this file in ONLYOFFICE</b><span>${esc(err.message || String(err))}</span>
       <button class="btn tonal" data-o="download">${icon('download')} Download instead</button>`;
