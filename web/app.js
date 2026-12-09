@@ -1,0 +1,1753 @@
+'use strict';
+
+/* =========================================================================
+   GFiles — a small Drive-like file manager. No build step, no dependencies.
+   ========================================================================= */
+
+// ---------- icons (Material Icons paths, Apache 2.0) ----------
+const ICONS = {
+  add: 'M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6v2z',
+  folder: 'M10 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2h-8l-2-2z',
+  file: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 16H8v-2h8v2zm0-4H8v-2h8v2zm-3-5V3.5L18.5 9H13z',
+  blank: 'M6 2c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6H6zm7 7V3.5L18.5 9H13z',
+  image: 'M21 19V5c0-1.1-.9-2-2-2H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z',
+  video: 'M18 4l2 4h-3l-2-4h-2l2 4h-3l-2-4H8l2 4H7L5 4H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V4h-4z',
+  audio: 'M12 3v9.28c-.47-.17-.97-.28-1.5-.28C8.01 12 6 14.01 6 16.5S8.01 21 10.5 21c2.31 0 4.2-1.75 4.45-4H15V6h4V3h-7z',
+  pdf: 'M20 2H8c-1.1 0-2 .9-2 2v12c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-8.5 7.5c0 .83-.67 1.5-1.5 1.5H9v2H7.5V7H10c.83 0 1.5.67 1.5 1.5v1zm5 2c0 .83-.67 1.5-1.5 1.5h-2.5V7H15c.83 0 1.5.67 1.5 1.5v3zm4-3H19v1h1.5V11H19v2h-1.5V7h3v1.5zM9 9.5h1v-1H9v1zM4 6H2v14c0 1.1.9 2 2 2h14v-2H4V6zm10 5.5h1v-3h-1v3z',
+  sheet: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 2v3H5V5h14zm-9 14H5v-9h5v9zm2 0v-9h7v9h-7z',
+  slides: 'M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 13H5V8h14v8z',
+  archive: 'M20.54 5.23l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.48-.17-.93-.46-1.27zM12 17.5L6.5 12H10v-2h4v2h3.5L12 17.5zM5.12 5l.81-1h12l.94 1H5.12z',
+  code: 'M9.4 16.6L4.8 12l4.6-4.6L8 6l-6 6 6 6 1.4-1.4zm5.2 0l4.6-4.6-4.6-4.6L16 6l6 6-6 6-1.4-1.4z',
+  drive: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
+  recent: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
+  star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  starOutline: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+  trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
+  search: 'M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
+  grid: 'M4 8h4V4H4v4zm6 12h4v-4h-4v4zm-6 0h4v-4H4v4zm0-6h4v-4H4v4zm6 0h4v-4h-4v4zm6-10v4h4V4h-4zm-6 4h4V4h-4v4zm6 6h4v-4h-4v4zm0 6h4v-4h-4v4z',
+  list: 'M3 13h2v-2H3v2zm0 4h2v-2H3v2zm0-8h2V7H3v2zm4 4h14v-2H7v2zm0 4h14v-2H7v2zM7 7v2h14V7H7z',
+  info: 'M11 7h2v2h-2zm0 4h2v6h-2zm1-9C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm0 18c-4.41 0-8-3.59-8-8s3.59-8 8-8 8 3.59 8 8-3.59 8-8 8z',
+  download: 'M19 9h-4V3H9v6H5l7 7 7-7zM5 18v2h14v-2H5z',
+  upload: 'M9 16h6v-6h4l-7-7-7 7h4zm-4 2h14v2H5z',
+  folderUpload: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm0 12H4V8h16v10zM8 13.01l1.41 1.41L11 12.84V17h2v-4.16l1.59 1.59L16 13.01 12.01 9 8 13.01z',
+  newFolder: 'M20 6h-8l-2-2H4c-1.11 0-1.99.89-1.99 2L2 18c0 1.11.89 2 2 2h16c1.11 0 2-.89 2-2V8c0-1.11-.89-2-2-2zm-1 8h-3v3h-2v-3h-3v-2h3V9h2v3h3v2z',
+  newFile: 'M14 2H6c-1.1 0-1.99.9-1.99 2L4 20c0 1.1.89 2 1.99 2H18c1.1 0 2-.9 2-2V8l-6-6zm2 14h-3v3h-2v-3H8v-2h3v-3h2v3h3v2zm-3-7V3.5L18.5 9H13z',
+  edit: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04c.39-.39.39-1.02 0-1.41l-2.34-2.34a.9959.9959 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  move: 'M20 6h-8l-2-2H4c-1.1 0-1.99.9-1.99 2L2 18c0 1.1.9 2 2 2h16c1.1 0 2-.9 2-2V8c0-1.1-.9-2-2-2zm-6 12v-3h-4v-4h4V8l5 5-5 5z',
+  copy: 'M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z',
+  close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+  more: 'M12 8c1.1 0 2-.9 2-2s-.9-2-2-2-2 .9-2 2 .9 2 2 2zm0 2c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2zm0 6c-1.1 0-2 .9-2 2s.9 2 2 2 2-.9 2-2-.9-2-2-2z',
+  chevron: 'M10 6L8.59 7.41 13.17 12l-4.58 4.59L10 18l6-6z',
+  chevronLeft: 'M15.41 7.41L14 6l-6 6 6 6 1.41-1.41L10.83 12z',
+  dropdown: 'M7 10l5 5 5-5z',
+  back: 'M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z',
+  restore: 'M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9z',
+  logout: 'M17 7l-1.41 1.41L18.17 11H8v2h10.17l-2.58 2.58L17 17l5-5zM4 5h8V3H4c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h8v-2H4V5z',
+  theme: 'M20 8.69V4h-4.69L12 .69 8.69 4H4v4.69L.69 12 4 15.31V20h4.69L12 23.31 15.31 20H20v-4.69L23.31 12 20 8.69zM12 18V6c3.31 0 6 2.69 6 6s-2.69 6-6 6z',
+  check: 'M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z',
+  error: 'M12 2C6.48 2 2 6.48 2 12s4.48 10 10 10 10-4.48 10-10S17.52 2 12 2zm1 15h-2v-2h2v2zm0-4h-2V7h2v6z',
+  save: 'M17 3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V7l-4-4zm-5 16c-1.66 0-3-1.34-3-3s1.34-3 3-3 3 1.34 3 3-1.34 3-3 3zm3-10H5V5h10v4z',
+  openNew: 'M19 19H5V5h7V3H5c-1.11 0-2 .9-2 2v14c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2v-7h-2v7zM14 3v2h3.59l-9.83 9.83 1.41 1.41L19 6.41V10h2V3h-7z',
+  refresh: 'M17.65 6.35C16.2 4.9 14.21 4 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08c-.82 2.33-3.04 4-5.65 4-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z',
+  menu: 'M3 18h18v-2H3v2zm0-5h18v-2H3v2zm0-7v2h18V6H3z',
+  arrowUp: 'M4 12l1.41 1.41L11 7.83V20h2V7.83l5.58 5.59L20 12l-8-8-8 8z',
+  link: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
+  play: 'M8 5v14l11-7z',
+  wrap: 'M4 19h6v-2H4v2zM20 5H4v2h16V5zm-3 6H4v2h13.25c1.1 0 2 .9 2 2s-.9 2-2 2H15v-2l-3 3 3 3v-2h2c2.21 0 4-1.79 4-4s-1.79-4-4-4z',
+  eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
+  paste: 'M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z',
+  filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
+  cloudDone: 'M19.35 10.04C18.67 6.59 15.64 4 12 4 9.11 4 6.6 5.64 5.35 8.04 2.34 8.36 0 10.91 0 14c0 3.31 2.69 6 6 6h13c2.76 0 5-2.24 5-5 0-2.64-2.05-4.78-4.65-4.96zM10 17l-3.5-3.5 1.41-1.41L10 14.17 15.18 9l1.41 1.41L10 17z',
+};
+function icon(name, cls = '', style = '') {
+  return `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true"${style ? ` style="${style}"` : ''}><path d="${ICONS[name] || ICONS.blank}"/></svg>`;
+}
+
+// ---------- file types ----------
+const TYPES = {
+  folder: { label: 'Папка', icon: 'folder', color: 'var(--folder)' },
+  image: { label: 'Изображение', icon: 'image', color: '#ea4335', ext: 'jpg jpeg png gif webp bmp svg ico avif heic heif tif tiff jfif' },
+  video: { label: 'Видео', icon: 'video', color: '#d01884', ext: 'mp4 webm mkv mov avi m4v ogv 3gp wmv flv mpg mpeg' },
+  audio: { label: 'Аудио', icon: 'audio', color: '#a142f4', ext: 'mp3 wav ogg oga flac m4a aac opus wma aiff' },
+  pdf: { label: 'PDF', icon: 'pdf', color: '#d93025', ext: 'pdf' },
+  doc: { label: 'Документ', icon: 'file', color: '#4285f4', ext: 'doc docx odt rtf pages epub fb2 djvu' },
+  sheet: { label: 'Таблица', icon: 'sheet', color: '#188038', ext: 'xls xlsx ods csv tsv numbers' },
+  slides: { label: 'Презентация', icon: 'slides', color: '#f9ab00', ext: 'ppt pptx odp key' },
+  archive: { label: 'Архив', icon: 'archive', color: '#5f6368', ext: 'zip rar 7z tar gz tgz bz2 xz zst iso dmg jar apk deb rpm' },
+  code: { label: 'Код', icon: 'code', color: '#12a4af', ext: 'js mjs cjs ts tsx jsx vue svelte go rs py rb php java kt kts swift c h cc cpp hpp cs m mm sh bash zsh fish ps1 bat cmd sql graphql gql proto lua pl r dart scala clj ex exs erl hs elm nim zig tf hcl gradle mk cmake json jsonc json5 yaml yml toml ini cfg conf env properties xml html htm css scss sass less lock dockerfile service nginx' },
+  text: { label: 'Текст', icon: 'file', color: '#4285f4', ext: 'txt md markdown log rst tex adoc org srt vtt nfo diff patch' },
+  other: { label: 'Файл', icon: 'blank', color: '#5f6368' },
+};
+const EXT2TYPE = {};
+for (const [k, t] of Object.entries(TYPES)) (t.ext || '').split(' ').filter(Boolean).forEach(e => { EXT2TYPE[e] = k; });
+const TEXT_NAMES = new Set(['dockerfile', 'makefile', 'license', 'readme', 'caddyfile', 'procfile', 'jenkinsfile', 'vagrantfile', 'gemfile', 'rakefile', '.gitignore', '.gitattributes', '.editorconfig', '.env', '.bashrc', '.zshrc', '.profile', '.npmrc', '.dockerignore', 'go.mod', 'go.sum', 'changelog', 'authors', 'copying', 'todo']);
+const BROWSER_VIDEO = new Set(['mp4', 'webm', 'ogv', 'm4v', 'mov']);
+const BROWSER_IMAGE = new Set(['jpg', 'jpeg', 'png', 'gif', 'webp', 'bmp', 'svg', 'ico', 'avif', 'jfif']);
+
+function extOf(name) { const i = name.lastIndexOf('.'); return i > 0 ? name.slice(i + 1).toLowerCase() : ''; }
+function typeOf(it) {
+  if (it.isDir) return 'folder';
+  const e = extOf(it.name);
+  if (EXT2TYPE[e]) return EXT2TYPE[e];
+  if (TEXT_NAMES.has(it.name.toLowerCase())) return 'text';
+  return 'other';
+}
+function isTextual(it) {
+  const t = typeOf(it);
+  return t === 'code' || t === 'text' || (t === 'sheet' && /^(csv|tsv)$/.test(extOf(it.name))) || extOf(it.name) === 'svg';
+}
+function typeIcon(it, cls = 'sm') {
+  const t = TYPES[typeOf(it)];
+  return icon(t.icon, cls, `color:${t.color}`);
+}
+
+// ---------- helpers ----------
+const $ = (s, r = document) => r.querySelector(s);
+const $$ = (s, r = document) => Array.from(r.querySelectorAll(s));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const enc = encodeURIComponent;
+const joinPath = (dir, name) => (dir === '/' ? '' : dir) + '/' + name;
+const dirname = p => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
+const basename = p => p.slice(p.lastIndexOf('/') + 1);
+const rawUrl = (p, extra = '') => `/api/raw?path=${enc(p)}${extra}`;
+const thumbUrl = it => `/api/thumb?path=${enc(it.path)}&v=${new Date(it.modTime).getTime()}`;
+const isTouch = matchMedia('(pointer: coarse)').matches;
+const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+function fmtSize(n) {
+  if (n == null) return '—';
+  const u = ['Б', 'КБ', 'МБ', 'ГБ', 'ТБ', 'ПБ'];
+  let i = 0;
+  while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
+  return (i === 0 ? n : n < 10 ? n.toFixed(1) : Math.round(n)).toString().replace('.', ',') + ' ' + u[i];
+}
+const dfTime = new Intl.DateTimeFormat('ru', { hour: '2-digit', minute: '2-digit' });
+const dfDay = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short' });
+const dfFull = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'short', year: 'numeric' });
+const dfLong = new Intl.DateTimeFormat('ru', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function fmtDate(s) {
+  const d = new Date(s), now = new Date();
+  if (d.toDateString() === now.toDateString()) return dfTime.format(d);
+  if (d.getFullYear() === now.getFullYear()) return dfDay.format(d);
+  return dfFull.format(d);
+}
+function plural(n, one, few, many) {
+  const m10 = n % 10, m100 = n % 100;
+  if (m10 === 1 && m100 !== 11) return one;
+  if (m10 >= 2 && m10 <= 4 && (m100 < 10 || m100 >= 20)) return few;
+  return many;
+}
+const objects = n => `${n} ${plural(n, 'объект', 'объекта', 'объектов')}`;
+
+async function api(method, url, body) {
+  const opts = { method, headers: { 'X-Requested-With': 'gfiles' }, credentials: 'same-origin' };
+  if (body !== undefined) {
+    if (typeof body === 'string' || body instanceof Blob) opts.body = body;
+    else { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
+  }
+  const res = await fetch(url, opts);
+  if (res.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Требуется вход'); }
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+// ---------- state ----------
+const S = {
+  user: '', readOnly: false, noAuth: false,
+  route: { view: '', path: '/', q: '' },
+  items: [], list: [], loading: false, error: '',
+  selected: new Set(), anchor: -1,
+  layout: localStorage.getItem('gf.layout') || 'grid',
+  sort: JSON.parse(localStorage.getItem('gf.sort') || '{"key":"name","dir":1}'),
+  filter: '',
+  details: localStorage.getItem('gf.details') === '1',
+  clipboard: null,
+  trashTtl: 30,
+  lastDrivePath: '/',
+};
+const VIEWS = {
+  drive: { title: 'Мой диск', icon: 'drive' },
+  recent: { title: 'Недавние', icon: 'recent' },
+  starred: { title: 'Помеченные', icon: 'starOutline' },
+  trash: { title: 'Корзина', icon: 'trash' },
+  search: { title: 'Результаты поиска', icon: 'search' },
+};
+
+// ---------- boot ----------
+async function init() {
+  try {
+    const me = await fetch('/api/me', { credentials: 'same-origin' });
+    if (!me.ok) return showLogin();
+    const d = await me.json();
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth });
+    boot();
+  } catch (e) {
+    document.body.innerHTML = `<div class="empty"><h3>Сервер недоступен</h3><p>${esc(e.message)}</p></div>`;
+  }
+}
+
+function showLogin() {
+  closeAllOverlays();
+  window.onhashchange = null;
+  $('#app').innerHTML = `
+    <div class="login-wrap"><div class="login">
+      <div><img src="/favicon.svg" alt=""><h1>Вход</h1><p>Используйте учётную запись GFiles</p></div>
+      <form autocomplete="on">
+        <input class="field" name="username" placeholder="Логин" autocomplete="username" required autofocus>
+        <input class="field" name="password" type="password" placeholder="Пароль" autocomplete="current-password" required>
+        <div class="err"></div>
+        <div class="actions"><button class="btn filled" type="submit">Войти</button></div>
+      </form>
+    </div></div>`;
+  const form = $('.login form');
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('button', form);
+    btn.disabled = true;
+    try {
+      const d = await api('POST', '/api/login', { username: form.username.value, password: form.password.value });
+      S.user = d.user;
+      init();
+    } catch (err) {
+      $('.err', form).textContent = err.message;
+      form.password.select();
+    } finally { btn.disabled = false; }
+  };
+}
+
+function boot() {
+  $('#app').innerHTML = `
+  <div class="shell">
+    <header class="topbar">
+      <button class="icon-btn menu-toggle" data-a="sidebar" title="Меню">${icon('menu')}</button>
+      <a class="brand" href="#/drive"><img src="/favicon.svg" alt=""><b>GFiles</b></a>
+      <form class="search" role="search">
+        <button class="icon-btn" type="submit" title="Поиск">${icon('search')}</button>
+        <input type="text" placeholder="Поиск на Диске" enterkeyhint="search" autocomplete="off" spellcheck="false">
+        <button class="icon-btn clear hidden" type="button" title="Очистить">${icon('close')}</button>
+      </form>
+      <div class="spacer"></div>
+      <button class="icon-btn theme-btn" data-a="theme" title="Сменить тему">${icon('theme')}</button>
+      <button class="icon-btn" data-a="account" title="${esc(S.user)}"><span class="avatar">${esc((S.user || '?')[0])}</span></button>
+    </header>
+    <aside class="sidebar">
+      ${S.readOnly ? '' : `<button class="new-btn" data-a="new">${icon('add', '', 'color:var(--primary)')}<span>Создать</span></button>`}
+      <nav class="nav">
+        <a href="#/drive" data-view="drive" data-drop="/">${icon('drive')}Мой диск</a>
+        <a href="#/recent" data-view="recent">${icon('recent')}Недавние</a>
+        <a href="#/starred" data-view="starred">${icon('starOutline')}Помеченные</a>
+        <hr>
+        <a href="#/trash" data-view="trash">${icon('trash')}Корзина</a>
+        <hr>
+      </nav>
+      <div class="storage"></div>
+    </aside>
+    <main class="main" id="main">
+      <div class="main-head"><div class="crumbs"></div>
+        <button class="icon-btn" data-a="refresh" title="Обновить">${icon('refresh', 'sm')}</button>
+        <div class="view-toggle">
+          <button data-layout="list" title="Список">${icon('list')}</button>
+          <button data-layout="grid" title="Сетка">${icon('grid')}</button>
+        </div>
+        <button class="icon-btn" data-a="details" title="Сведения">${icon('info')}</button>
+      </div>
+      <div class="toolbar"></div>
+      <div class="with-details"><div class="content" tabindex="0"></div><aside class="details hidden"></aside></div>
+    </main>
+    ${S.readOnly ? '' : `<button class="fab" data-a="new">${icon('add')}<span>Создать</span></button>`}
+  </div>`;
+  bindShell();
+  window.onhashchange = route;
+  route();
+  loadUsage();
+}
+
+// ---------- routing ----------
+function driveHash(p) { return '#/drive' + (p === '/' ? '' : p.split('/').map(enc).join('/')); }
+function parseHash() {
+  const h = location.hash || '#/drive';
+  if (h.startsWith('#/drive')) {
+    const rest = h.slice(7);
+    let p = '/';
+    if (rest) { try { p = '/' + rest.split('/').filter(Boolean).map(decodeURIComponent).join('/'); } catch { p = '/'; } }
+    return { view: 'drive', path: p, q: '' };
+  }
+  if (h.startsWith('#/search')) {
+    const q = new URLSearchParams(h.split('?')[1] || '').get('q') || '';
+    return { view: 'search', path: '/', q };
+  }
+  const v = h.slice(2);
+  if (VIEWS[v]) return { view: v, path: '/', q: '' };
+  return { view: 'drive', path: '/', q: '' };
+}
+
+function route() {
+  closeMenus();
+  const r = parseHash();
+  const changed = r.view !== S.route.view || r.path !== S.route.path || r.q !== S.route.q;
+  S.route = r;
+  if (r.view === 'drive') S.lastDrivePath = r.path;
+  if (changed) { S.selected.clear(); S.anchor = -1; S.filter = ''; }
+  $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.view === r.view));
+  const input = $('.search input');
+  if (input && document.activeElement !== input) input.value = r.view === 'search' ? r.q : '';
+  $('.search .clear').classList.toggle('hidden', r.view !== 'search');
+  $('.sidebar').classList.remove('open');
+  $('.backdrop')?.remove();
+  load(changed);
+}
+
+let loadSeq = 0;
+async function load(showSpinner = true) {
+  const seq = ++loadSeq;
+  const r = S.route;
+  if (showSpinner) { S.loading = true; S.items = []; render(); }
+  try {
+    let d;
+    if (r.view === 'drive') d = await api('GET', `/api/list?path=${enc(r.path)}`);
+    else if (r.view === 'recent') d = await api('GET', '/api/recent');
+    else if (r.view === 'starred') d = await api('GET', '/api/starred');
+    else if (r.view === 'search') d = r.q ? await api('GET', `/api/search?q=${enc(r.q)}&path=/`) : { items: [] };
+    else if (r.view === 'trash') {
+      d = await api('GET', '/api/trash');
+      S.trashTtl = d.ttlDays;
+      d.items = d.items.map(e => ({ name: e.name, path: e.origPath, isDir: e.isDir, size: e.size, modTime: e.deletedAt, trashId: e.id }));
+    }
+    if (seq !== loadSeq) return;
+    S.items = d.items || [];
+    S.error = '';
+  } catch (e) {
+    if (seq !== loadSeq) return;
+    S.items = [];
+    S.error = e.message;
+  }
+  S.loading = false;
+  // keep only selections that still exist
+  const keys = new Set(S.items.map(itemKey));
+  for (const k of [...S.selected]) if (!keys.has(k)) S.selected.delete(k);
+  render();
+}
+const itemKey = it => it.trashId || it.path;
+const reload = () => load(false);
+
+// ---------- rendering ----------
+function sortedList() {
+  let list = S.items.slice();
+  if (S.filter) list = list.filter(it => typeOf(it) === S.filter || (S.filter === 'doc' && typeOf(it) === 'text'));
+  const { key, dir } = S.sort;
+  const coll = new Intl.Collator('ru', { numeric: true, sensitivity: 'base' });
+  list.sort((a, b) => {
+    if (a.isDir !== b.isDir && S.route.view !== 'recent') return a.isDir ? -1 : 1;
+    let c = 0;
+    if (key === 'size') c = (a.size || 0) - (b.size || 0);
+    else if (key === 'modTime') c = new Date(a.modTime) - new Date(b.modTime);
+    if (c === 0) c = coll.compare(a.name, b.name);
+    return c * dir;
+  });
+  return list;
+}
+
+function render() {
+  S.list = sortedList();
+  renderHead();
+  renderToolbar();
+  renderContent();
+  renderDetails();
+}
+
+function renderHead() {
+  const r = S.route;
+  const el = $('.crumbs');
+  let html = '';
+  if (r.view === 'drive') {
+    const parts = r.path === '/' ? [] : r.path.slice(1).split('/');
+    const crumbs = [{ name: 'Мой диск', path: '/' }];
+    parts.forEach((p, i) => crumbs.push({ name: p, path: '/' + parts.slice(0, i + 1).join('/') }));
+    // collapse long paths
+    let shown = crumbs;
+    if (crumbs.length > 4) shown = [crumbs[0], { name: '…', path: crumbs[crumbs.length - 3].path }, ...crumbs.slice(-2)];
+    html = shown.map((c, i) => {
+      const last = i === shown.length - 1;
+      return (i ? icon('chevron') : '') + `<button class="${last ? 'last' : ''}" data-crumb="${esc(c.path)}" data-drop="${esc(c.path)}" title="${esc(c.name)}">${esc(c.name)}${last && !S.readOnly ? icon('dropdown', 'xs') : ''}</button>`;
+    }).join('');
+  } else if (r.view === 'search') {
+    html = `<span class="title">Результаты поиска${r.q ? ` по запросу «${esc(r.q)}»` : ''}</span>`;
+  } else {
+    html = `<span class="title">${VIEWS[r.view].title}</span>`;
+  }
+  el.innerHTML = html;
+  document.title = (r.view === 'drive' ? (r.path === '/' ? 'Мой диск' : basename(r.path)) : VIEWS[r.view].title) + ' – GFiles';
+  $$('.view-toggle button').forEach(b => b.classList.toggle('on', b.dataset.layout === S.layout));
+  $('[data-a="details"]').classList.toggle('active', S.details);
+}
+
+function selectedItems() { return S.list.filter(it => S.selected.has(itemKey(it))); }
+
+function renderToolbar() {
+  const el = $('.toolbar');
+  const sel = selectedItems();
+  const v = S.route.view;
+  if (sel.length) {
+    const ro = S.readOnly;
+    let btns;
+    if (v === 'trash') {
+      btns = ro ? '' : `
+        <button class="icon-btn" data-sel="restore" title="Восстановить">${icon('restore')}</button>
+        <button class="icon-btn" data-sel="purge" title="Удалить навсегда">${icon('trash')}</button>`;
+    } else {
+      const allStarred = sel.every(i => i.starred);
+      btns = `
+        <button class="icon-btn" data-sel="download" title="Скачать">${icon('download')}</button>
+        ${ro ? '' : `<button class="icon-btn" data-sel="move" title="Переместить">${icon('move')}</button>
+        <button class="icon-btn" data-sel="delete" title="Удалить">${icon('trash')}</button>
+        ${sel.length === 1 ? `<button class="icon-btn" data-sel="rename" title="Переименовать">${icon('edit')}</button>` : ''}
+        <button class="icon-btn" data-sel="star" title="${allStarred ? 'Убрать из помеченных' : 'Добавить в помеченные'}">${icon(allStarred ? 'star' : 'starOutline')}</button>`}
+        <button class="icon-btn" data-sel="more" title="Ещё">${icon('more')}</button>`;
+    }
+    el.innerHTML = `<div class="selbar">
+      <button class="icon-btn" data-sel="clear" title="Снять выделение">${icon('close')}</button>
+      <span class="count">Выбрано: ${sel.length}</span>${btns}</div>`;
+    return;
+  }
+  if (v === 'trash') {
+    el.innerHTML = `<div class="selbar" style="background:var(--surface-2);justify-content:space-between;padding:0 8px 0 20px;height:48px">
+      <span style="color:var(--text-2)">Объекты в корзине удаляются навсегда через ${S.trashTtl} ${plural(S.trashTtl, 'день', 'дня', 'дней')}</span>
+      ${S.items.length && !S.readOnly ? `<button class="btn text" data-a="empty-trash">Очистить корзину</button>` : ''}</div>`;
+    return;
+  }
+  const f = S.filter;
+  el.innerHTML = `
+    <button class="chip ${f ? 'on' : ''}" data-a="filter">${f ? icon('check') : ''}${f ? TYPES[f].label : 'Тип'}${icon('dropdown')}</button>
+    ${f ? `<button class="icon-btn" data-a="filter-clear" title="Сбросить фильтр">${icon('close', 'sm')}</button>` : ''}`;
+}
+
+const EMPTY_ART = `<svg class="art" viewBox="0 0 220 160" fill="none"><rect x="30" y="40" width="160" height="100" rx="14" fill="var(--surface-3)"/><path d="M30 54a14 14 0 0 1 14-14h40l12 12h80a14 14 0 0 1 14 14v6H30z" fill="var(--primary-container)"/><rect x="60" y="80" width="100" height="8" rx="4" fill="var(--border-strong)"/><rect x="60" y="98" width="70" height="8" rx="4" fill="var(--border)"/><circle cx="170" cy="40" r="22" fill="var(--primary)"/><path d="M170 30v20M160 40h20" stroke="var(--on-primary)" stroke-width="4" stroke-linecap="round"/></svg>`;
+
+function renderEmpty() {
+  const v = S.route.view;
+  const map = {
+    drive: ['Перетащите файлы сюда', 'Или нажмите «Создать», чтобы загрузить файлы или создать папку'],
+    recent: ['Пока нет недавних файлов', 'Здесь будут файлы, изменённые последними'],
+    starred: ['Нет помеченных файлов', 'Добавляйте звёздочки к файлам и папкам, которые хотите быстро находить'],
+    trash: ['Корзина пуста', 'Удалённые объекты попадут сюда'],
+    search: ['Ничего не найдено', 'Попробуйте изменить запрос'],
+  };
+  const [h, p] = S.filter ? ['Нет подходящих файлов', 'Сбросьте фильтр, чтобы увидеть все объекты'] : map[v];
+  return `<div class="empty">${EMPTY_ART}<h3>${h}</h3><p>${p}</p></div>`;
+}
+
+function renderContent() {
+  const el = $('.content');
+  if (S.loading) { el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; return; }
+  if (S.error) { el.innerHTML = `<div class="empty">${EMPTY_ART}<h3>Не удалось открыть</h3><p>${esc(S.error)}</p></div>`; return; }
+  if (!S.list.length) { el.innerHTML = renderEmpty(); return; }
+  el.innerHTML = S.layout === 'list' ? renderList() : renderGrid();
+}
+
+function sortLabel() {
+  return { name: 'Название', modTime: S.route.view === 'trash' ? 'Дата удаления' : 'Дата изменения', size: 'Размер' }[S.sort.key];
+}
+
+function renderGrid() {
+  const folders = [], files = [];
+  S.list.forEach((it, i) => (it.isDir ? folders : files).push([it, i]));
+  const drag = !S.readOnly && S.route.view !== 'trash' ? 'draggable="true"' : '';
+  const sortBtn = `<button class="sort-btn ${S.sort.dir < 0 ? 'desc' : ''}" data-a="sort-menu">${sortLabel()} ${icon('arrowUp')}</button>`;
+  let html = '';
+  if (folders.length) {
+    html += `<div class="section-title">Папки${sortBtn}</div><div class="folders">`;
+    html += folders.map(([it, i]) => `
+      <div class="folder item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
+        ${icon('folder')}<span class="name">${esc(it.name)}</span>
+        ${it.starred ? icon('star', 'star-badge') : ''}
+        <button class="icon-btn more" data-more title="Действия">${icon('more', 'sm')}</button>
+      </div>`).join('');
+    html += '</div>';
+  }
+  if (files.length) {
+    html += `<div class="section-title">Файлы${folders.length ? '' : sortBtn}</div><div class="files">`;
+    html += files.map(([it, i]) => {
+      const t = typeOf(it), T = TYPES[t];
+      let thumb;
+      if (t === 'image' && S.route.view !== 'trash' && BROWSER_IMAGE.has(extOf(it.name))) {
+        thumb = `<img loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false">`;
+      } else {
+        thumb = (t === 'video' ? `<span class="play" style="background:${T.color}">${icon('play')}</span>` : icon(T.icon, 'big-icon', `color:${T.color}`)) +
+          (extOf(it.name) ? `<span class="ext-label">${esc(extOf(it.name).slice(0, 5))}</span>` : '');
+      }
+      const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 9%, var(--surface))"`;
+      const when = S.route.view === 'trash' ? 'Удалено ' : 'Изменено ';
+      return `
+      <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
+        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.starred ? icon('star', 'star-badge') : ''}
+          <button class="icon-btn more" data-more title="Действия">${icon('more', 'sm')}</button></div>
+        <div class="card-thumb"${tint}>${thumb}</div>
+        <div class="meta">${when}${fmtDate(it.modTime)} · ${fmtSize(it.size)}</div>
+      </div>`;
+    }).join('');
+    html += '</div>';
+  }
+  return html;
+}
+
+function cls(it) {
+  let c = S.selected.has(itemKey(it)) ? ' selected' : '';
+  if (S.clipboard?.mode === 'cut' && S.clipboard.paths.includes(it.path)) c += ' cut';
+  return c;
+}
+
+function renderList() {
+  const v = S.route.view;
+  const showLoc = v !== 'drive';
+  const th = (key, label, c = '') => {
+    const on = S.sort.key === key;
+    return `<th class="sortable ${c}" data-sort="${key}">${label}${on ? icon('arrowUp', 'arrow' + (S.sort.dir < 0 ? ' desc' : '')) : ''}</th>`;
+  };
+  const drag = !S.readOnly && v !== 'trash' ? 'draggable="true"' : '';
+  let html = `<table class="table"><thead><tr>
+    ${th('name', 'Название')}
+    ${showLoc ? `<th class="col-loc">${v === 'trash' ? 'Исходное расположение' : 'Расположение'}</th>` : ''}
+    ${th('modTime', v === 'trash' ? 'Дата удаления' : 'Дата изменения', 'col-date')}
+    ${th('size', 'Размер', 'col-size')}
+    <th class="col-actions"></th></tr></thead><tbody>`;
+  html += S.list.map((it, i) => {
+    const dir = dirname(it.path);
+    const loc = showLoc ? `<td class="loc"><a href="${driveHash(dir)}" title="${esc(dir)}">${icon('folder', 'xs')}${esc(dir === '/' ? 'Мой диск' : basename(dir))}</a></td>` : '';
+    return `<tr class="item${cls(it)}" data-i="${i}" ${drag}>
+      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.starred ? icon('star', 'star-badge') : ''}</div></td>
+      ${loc}<td class="date">${fmtDate(it.modTime)}</td><td>${it.isDir ? '—' : fmtSize(it.size)}</td>
+      <td><button class="icon-btn more" data-more title="Действия">${icon('more', 'sm')}</button></td></tr>`;
+  }).join('');
+  return html + '</tbody></table>';
+}
+
+function updateSelection() {
+  $$('.content .item').forEach(el => {
+    const it = S.list[+el.dataset.i];
+    if (it) el.classList.toggle('selected', S.selected.has(itemKey(it)));
+  });
+  renderToolbar();
+  renderDetails();
+}
+
+// ---------- details panel ----------
+let detailsSeq = 0;
+function renderDetails() {
+  const el = $('.details');
+  el.classList.toggle('hidden', !S.details);
+  if (!S.details) return;
+  const sel = selectedItems();
+  const seq = ++detailsSeq;
+  let it = sel.length === 1 ? sel[0] : null;
+  if (!it && S.route.view === 'drive' && !sel.length) {
+    it = { name: S.route.path === '/' ? 'Мой диск' : basename(S.route.path), path: S.route.path, isDir: true, current: true };
+  }
+  const head = name => `<div class="d-head"><span class="nm">${name}</span><button class="icon-btn" data-a="details">${icon('close')}</button></div>`;
+  if (!it) {
+    el.innerHTML = head(sel.length ? `Выбрано: ${sel.length}` : VIEWS[S.route.view].title) +
+      `<div class="placeholder">${icon('info', '', 'width:48px;height:48px;color:var(--text-3)')}<br>${sel.length ? `Суммарный размер файлов: ${fmtSize(sel.reduce((a, b) => a + (b.size || 0), 0))}` : 'Выберите объект, чтобы посмотреть сведения о нём'}</div>`;
+    return;
+  }
+  const t = typeOf(it);
+  const thumb = t === 'image' && !it.trashId && BROWSER_IMAGE.has(extOf(it.name))
+    ? `<img src="${thumbUrl(it)}" alt="">` : typeIcon(it, '');
+  const rows = [
+    ['Тип', TYPES[t].label + (extOf(it.name) && !it.isDir ? ` (.${esc(extOf(it.name))})` : '')],
+    ...(it.isDir ? [] : [['Размер', `${fmtSize(it.size)} (${(it.size || 0).toLocaleString('ru')} байт)`]]),
+    ['Расположение', esc(it.current ? dirname(it.path) : dirname(it.path))],
+    ...(it.modTime ? [[it.trashId ? 'Удалено' : 'Изменено', dfLong.format(new Date(it.modTime))]] : []),
+  ];
+  el.innerHTML = head(`${esc(it.name)}`) + `<div class="d-thumb">${thumb}</div><h4>Сведения</h4><dl class="d-rows">` +
+    rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('') + '</dl>';
+  if (it.trashId) return;
+  api('GET', `/api/info?path=${enc(it.path)}`).then(d => {
+    if (seq !== detailsSeq) return;
+    const extra = [['Права', esc(d.mode)]];
+    if (it.isDir) {
+      extra.unshift(['Содержимое', `${d.files} ${plural(d.files, 'файл', 'файла', 'файлов')}, ${d.dirs} ${plural(d.dirs, 'папка', 'папки', 'папок')}`]);
+      extra.unshift(['Размер', fmtSize(d.totalSize) + (d.partial ? '+' : '')]);
+      if (!it.modTime) extra.push(['Изменено', dfLong.format(new Date(d.item.modTime))]);
+    }
+    $('.d-rows', el)?.insertAdjacentHTML('beforeend', extra.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''));
+  }).catch(() => {});
+}
+
+// ---------- storage ----------
+async function loadUsage() {
+  try {
+    const u = await api('GET', '/api/usage');
+    const el = $('.storage');
+    if (!u.ok || !el) return;
+    const pct = u.total ? Math.min(100, (u.used / u.total) * 100) : 0;
+    el.classList.toggle('warn', pct > 90);
+    el.innerHTML = `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>Использовано ${fmtSize(u.used)} из ${fmtSize(u.total)}`;
+  } catch { /* ignore */ }
+}
+
+// ---------- shell events ----------
+function bindShell() {
+  const shell = $('.shell');
+  shell.addEventListener('click', e => {
+    const a = e.target.closest('[data-a]');
+    if (!a) return;
+    const act = a.dataset.a;
+    if (act === 'new') openNewMenu(a);
+    else if (act === 'theme') toggleTheme();
+    else if (act === 'account') openAccountMenu(a);
+    else if (act === 'refresh') { reload(); loadUsage(); }
+    else if (act === 'details') { S.details = !S.details; localStorage.setItem('gf.details', S.details ? '1' : '0'); renderHead(); renderDetails(); }
+    else if (act === 'sidebar') toggleSidebar();
+    else if (act === 'empty-trash') emptyTrash();
+    else if (act === 'filter') openFilterMenu(a);
+    else if (act === 'filter-clear') { S.filter = ''; S.selected.clear(); render(); }
+    else if (act === 'sort-menu') openSortMenu(a);
+  });
+  $('.view-toggle').addEventListener('click', e => {
+    const b = e.target.closest('[data-layout]');
+    if (!b) return;
+    S.layout = b.dataset.layout;
+    localStorage.setItem('gf.layout', S.layout);
+    render();
+  });
+  $('.crumbs').addEventListener('click', e => {
+    const b = e.target.closest('[data-crumb]');
+    if (!b) return;
+    if (b.classList.contains('last') && !S.readOnly) openNewMenu(b, true);
+    else location.hash = driveHash(b.dataset.crumb);
+  });
+  $('.toolbar').addEventListener('click', e => {
+    const b = e.target.closest('[data-sel]');
+    if (b) selectionAction(b.dataset.sel, b);
+  });
+
+  // search
+  const form = $('.search'), input = $('input', form);
+  let t;
+  form.onsubmit = e => { e.preventDefault(); doSearch(input.value, false); };
+  input.addEventListener('input', () => {
+    clearTimeout(t);
+    t = setTimeout(() => { if (input.value.trim().length >= 2) doSearch(input.value, true); }, 350);
+  });
+  input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.value = ''; input.blur(); exitSearch(); } });
+  $('.clear', form).onclick = () => { input.value = ''; exitSearch(); };
+
+  bindContent();
+  bindDnD();
+  bindKeys();
+  window.addEventListener('focus', () => { if (!document.querySelector('.viewer, .scrim') && !S.loading) reload(); });
+  window.addEventListener('beforeunload', e => {
+    if (uploads.active() || viewerDirty()) { e.preventDefault(); e.returnValue = ''; }
+  });
+}
+
+function doSearch(q, replace) {
+  q = q.trim();
+  if (!q) return exitSearch();
+  const h = '#/search?q=' + enc(q);
+  if (replace && S.route.view === 'search') history.replaceState(null, '', h), route();
+  else location.hash = h;
+}
+function exitSearch() { if (S.route.view === 'search') location.hash = driveHash(S.lastDrivePath); }
+
+function toggleTheme() {
+  const dark = !document.documentElement.classList.contains('dark');
+  document.documentElement.classList.toggle('dark', dark);
+  localStorage.setItem('gf.theme', dark ? 'dark' : 'light');
+}
+
+function toggleSidebar() {
+  const sb = $('.sidebar');
+  const open = !sb.classList.contains('open');
+  sb.classList.toggle('open', open);
+  $('.backdrop')?.remove();
+  if (open) {
+    const bd = document.createElement('div');
+    bd.className = 'backdrop';
+    bd.onclick = toggleSidebar;
+    document.body.appendChild(bd);
+  }
+}
+
+function openAccountMenu(anchor) {
+  const dark = document.documentElement.classList.contains('dark');
+  const items = [
+    { label: S.user + (S.readOnly ? ' (только чтение)' : ''), icon: 'drive', disabled: true },
+    '-',
+    { label: dark ? 'Светлая тема' : 'Тёмная тема', icon: 'theme', fn: toggleTheme },
+  ];
+  if (!S.noAuth) items.push({ label: 'Выйти', icon: 'logout', fn: async () => { await api('POST', '/api/logout').catch(() => {}); location.hash = ''; showLogin(); } });
+  openMenu(items, anchor, { alignRight: true });
+}
+
+function openNewMenu(anchor, here) {
+  if (S.readOnly) return;
+  const dir = S.route.view === 'drive' ? S.route.path : '/';
+  const items = [
+    { label: 'Новая папка', icon: 'newFolder', kbd: isMac ? '⌥C' : 'Alt+C', fn: () => newFolder(dir) },
+    '-',
+    { label: 'Загрузить файлы', icon: 'upload', kbd: isMac ? '⌥U' : 'Alt+U', fn: () => pickFiles(dir, false) },
+    { label: 'Загрузить папку', icon: 'folderUpload', kbd: isMac ? '⌥I' : 'Alt+I', fn: () => pickFiles(dir, true) },
+    '-',
+    { label: 'Текстовый документ', icon: 'newFile', fn: () => newTextFile(dir) },
+  ];
+  if (S.clipboard && S.route.view === 'drive') items.push('-', { label: `Вставить (${objects(S.clipboard.paths.length)})`, icon: 'paste', kbd: isMac ? '⌘V' : 'Ctrl+V', fn: paste });
+  if (here) items.push('-', { label: 'Скачать папку', icon: 'download', fn: () => download([{ path: dir, isDir: true }]) });
+  openMenu(items, anchor);
+}
+
+function openFilterMenu(anchor) {
+  const keys = ['folder', 'doc', 'sheet', 'slides', 'pdf', 'image', 'video', 'audio', 'archive', 'code'];
+  openMenu(keys.map(k => ({
+    label: TYPES[k].label + (k === 'doc' ? 'ы и текст' : ''), html: icon(TYPES[k].icon, '', `color:${TYPES[k].color}`),
+    fn: () => { S.filter = k; S.selected.clear(); render(); },
+  })), anchor);
+}
+
+function openSortMenu(anchor) {
+  const mk = (key, label) => ({ label, icon: S.sort.key === key ? 'check' : 'blank', fn: () => setSort(key, S.sort.dir) });
+  const v = S.route.view;
+  openMenu([
+    { label: 'Сортировать по', disabled: true, icon: 'blank' },
+    mk('name', 'Названию'),
+    mk('modTime', v === 'trash' ? 'Дате удаления' : 'Дате изменения'),
+    mk('size', 'Размеру'),
+    '-',
+    { label: 'По возрастанию', icon: S.sort.dir > 0 ? 'check' : 'blank', fn: () => setSort(S.sort.key, 1) },
+    { label: 'По убыванию', icon: S.sort.dir < 0 ? 'check' : 'blank', fn: () => setSort(S.sort.key, -1) },
+  ], anchor, { alignRight: true });
+}
+function setSort(key, dir) {
+  S.sort = { key, dir };
+  localStorage.setItem('gf.sort', JSON.stringify(S.sort));
+  render();
+}
+
+// ---------- content interaction ----------
+let suppressClick = false;
+function bindContent() {
+  const el = $('.content');
+  el.addEventListener('click', e => {
+    if (suppressClick) { suppressClick = false; return; }
+    const th = e.target.closest('th[data-sort]');
+    if (th) {
+      const key = th.dataset.sort;
+      setSort(key, S.sort.key === key ? -S.sort.dir : (key === 'name' ? 1 : -1));
+      return;
+    }
+    if (e.target.closest('.loc a')) return;
+    if (e.target.closest('[data-a]')) return;
+    const itemEl = e.target.closest('.item');
+    if (!itemEl) { if (S.selected.size) { S.selected.clear(); updateSelection(); } return; }
+    const i = +itemEl.dataset.i, it = S.list[i];
+    if (e.target.closest('[data-more]')) {
+      if (!S.selected.has(itemKey(it))) { S.selected = new Set([itemKey(it)]); S.anchor = i; updateSelection(); }
+      openItemMenu(e.target.closest('[data-more]'));
+      return;
+    }
+    if (isTouch && !e.ctrlKey && !e.metaKey && !e.shiftKey && !S.selected.size) { openItem(it); return; }
+    clickSelect(i, e);
+  });
+  el.addEventListener('dblclick', e => {
+    const itemEl = e.target.closest('.item');
+    if (!itemEl || e.target.closest('[data-more]')) return;
+    openItem(S.list[+itemEl.dataset.i]);
+  });
+  el.addEventListener('contextmenu', e => {
+    const itemEl = e.target.closest('.item');
+    e.preventDefault();
+    if (!itemEl) {
+      if (S.selected.size) { S.selected.clear(); updateSelection(); }
+      if (S.route.view === 'drive' && !S.readOnly) openNewMenu({ x: e.clientX, y: e.clientY });
+      return;
+    }
+    const i = +itemEl.dataset.i, it = S.list[i];
+    if (!S.selected.has(itemKey(it))) { S.selected = new Set([itemKey(it)]); S.anchor = i; updateSelection(); }
+    openItemMenu({ x: e.clientX, y: e.clientY });
+  });
+  // thumbnails that fail to load fall back to an icon
+  el.addEventListener('error', e => {
+    if (e.target.tagName !== 'IMG') return;
+    const card = e.target.closest('.item');
+    const it = card && S.list[+card.dataset.i];
+    if (!it) return;
+    const T = TYPES[typeOf(it)];
+    e.target.parentElement.style.background = `color-mix(in srgb, ${T.color} 9%, var(--surface))`;
+    e.target.outerHTML = icon(T.icon, 'big-icon', `color:${T.color}`);
+  }, true);
+  bindMarquee(el);
+}
+
+function clickSelect(i, e) {
+  const key = itemKey(S.list[i]);
+  if (e.shiftKey && S.anchor >= 0) {
+    const [a, b] = [Math.min(S.anchor, i), Math.max(S.anchor, i)];
+    if (!(e.ctrlKey || e.metaKey)) S.selected.clear();
+    for (let k = a; k <= b; k++) S.selected.add(itemKey(S.list[k]));
+  } else if (e.ctrlKey || e.metaKey || (isTouch && S.selected.size)) {
+    S.selected.has(key) ? S.selected.delete(key) : S.selected.add(key);
+    S.anchor = i;
+  } else {
+    S.selected = new Set([key]);
+    S.anchor = i;
+  }
+  updateSelection();
+}
+
+function bindMarquee(el) {
+  let start = null, box = null, base = null, rects = null;
+  el.addEventListener('mousedown', e => {
+    if (e.button !== 0 || e.target.closest('.item, button, a, th, input')) return;
+    const r = el.getBoundingClientRect();
+    if (e.clientX > r.right - 14) return; // scrollbar
+    start = { x: e.clientX - r.left, y: e.clientY - r.top + el.scrollTop };
+    base = (e.ctrlKey || e.metaKey || e.shiftKey) ? new Set(S.selected) : new Set();
+    rects = null;
+  });
+  window.addEventListener('mousemove', e => {
+    if (!start) return;
+    const r = el.getBoundingClientRect();
+    const cur = { x: e.clientX - r.left, y: e.clientY - r.top + el.scrollTop };
+    if (!box) {
+      if (Math.abs(cur.x - start.x) + Math.abs(cur.y - start.y) < 6) return;
+      box = document.createElement('div');
+      box.className = 'marquee';
+      el.appendChild(box);
+      rects = $$('.item', el).map(it => {
+        const b = it.getBoundingClientRect();
+        return { i: +it.dataset.i, x1: b.left - r.left, y1: b.top - r.top + el.scrollTop, x2: b.right - r.left, y2: b.bottom - r.top + el.scrollTop };
+      });
+    }
+    const x1 = Math.min(start.x, cur.x), y1 = Math.min(start.y, cur.y), x2 = Math.max(start.x, cur.x), y2 = Math.max(start.y, cur.y);
+    Object.assign(box.style, { left: x1 + 'px', top: y1 + 'px', width: x2 - x1 + 'px', height: y2 - y1 + 'px' });
+    const sel = new Set(base);
+    for (const q of rects) if (q.x1 < x2 && q.x2 > x1 && q.y1 < y2 && q.y2 > y1) sel.add(itemKey(S.list[q.i]));
+    S.selected = sel;
+    $$('.item', el).forEach(n => n.classList.toggle('selected', sel.has(itemKey(S.list[+n.dataset.i]))));
+    // autoscroll
+    if (e.clientY > r.bottom - 30) el.scrollTop += 16;
+    else if (e.clientY < r.top + 30) el.scrollTop -= 16;
+  });
+  window.addEventListener('mouseup', () => {
+    if (box) { box.remove(); box = null; suppressClick = true; setTimeout(() => { suppressClick = false; }, 0); renderToolbar(); renderDetails(); }
+    start = null;
+  });
+}
+
+function openItem(it) {
+  if (!it) return;
+  if (it.trashId) { toast('Чтобы открыть объект, восстановите его из корзины', { action: S.readOnly ? null : { label: 'Восстановить', fn: () => restoreTrash([it]) } }); return; }
+  if (it.isDir) { location.hash = driveHash(it.path); return; }
+  const files = S.list.filter(x => !x.isDir);
+  openViewer(files, Math.max(0, files.findIndex(x => x.path === it.path)));
+}
+
+function openItemMenu(anchor) {
+  const sel = selectedItems();
+  if (!sel.length) return;
+  const one = sel.length === 1 ? sel[0] : null;
+  const v = S.route.view, ro = S.readOnly;
+  let items;
+  if (v === 'trash') {
+    items = ro ? [] : [
+      { label: 'Восстановить', icon: 'restore', fn: () => restoreTrash(sel) },
+      { label: 'Удалить навсегда', icon: 'trash', danger: true, fn: () => purgeTrash(sel) },
+    ];
+  } else {
+    const allStarred = sel.every(i => i.starred);
+    items = [];
+    if (one) items.push({ label: 'Открыть', icon: one.isDir ? 'folder' : 'eye', fn: () => openItem(one) });
+    if (one && !one.isDir) items.push({ label: 'Открыть в новой вкладке', icon: 'openNew', fn: () => window.open(rawUrl(one.path), '_blank', 'noopener') });
+    if (one && !one.isDir && isTextual(one) && !ro) items.push({ label: 'Редактировать', icon: 'edit', fn: () => openViewer([one], 0, true) });
+    items.push('-', { label: 'Скачать', icon: 'download', fn: () => download(sel) });
+    if (!ro) {
+      if (one) items.push({ label: 'Переименовать', icon: 'edit', kbd: 'F2', fn: () => rename(one) });
+      items.push({ label: 'Создать копию', icon: 'copy', fn: () => duplicate(sel) });
+      items.push('-');
+      items.push({ label: 'Переместить', icon: 'move', fn: () => moveDialog(sel, false) });
+      items.push({ label: 'Копировать в…', icon: 'copy', fn: () => moveDialog(sel, true) });
+      items.push({ label: allStarred ? 'Убрать из помеченных' : 'Добавить в помеченные', icon: allStarred ? 'star' : 'starOutline', fn: () => star(sel, !allStarred) });
+    }
+    if (v !== 'drive' && one) items.push({ label: 'Показать расположение', icon: 'folder', fn: () => { location.hash = driveHash(dirname(one.path)); } });
+    items.push({ label: 'Копировать путь', icon: 'link', fn: () => copyText(sel.map(s => s.path).join('\n')) });
+    items.push({ label: 'Сведения', icon: 'info', fn: () => { S.details = true; localStorage.setItem('gf.details', '1'); renderHead(); renderDetails(); } });
+    if (!ro) items.push('-', { label: 'Удалить', icon: 'trash', kbd: 'Delete', fn: () => trash(sel) });
+  }
+  if (items.length) openMenu(items, anchor);
+}
+
+function selectionAction(act, btn) {
+  const sel = selectedItems();
+  switch (act) {
+    case 'clear': S.selected.clear(); updateSelection(); break;
+    case 'download': download(sel); break;
+    case 'move': moveDialog(sel, false); break;
+    case 'delete': trash(sel); break;
+    case 'rename': rename(sel[0]); break;
+    case 'star': star(sel, !sel.every(i => i.starred)); break;
+    case 'more': openItemMenu(btn); break;
+    case 'restore': restoreTrash(sel); break;
+    case 'purge': purgeTrash(sel); break;
+  }
+}
+
+// ---------- keyboard ----------
+function bindKeys() {
+  document.addEventListener('keydown', e => {
+    if (document.querySelector('.viewer, .scrim')) return;
+    const tag = document.activeElement?.tagName;
+    if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+    const mod = e.ctrlKey || e.metaKey;
+    if ($('.menu')) { if (e.key === 'Escape') closeMenus(); return; }
+    const sel = selectedItems();
+    if (e.key === '/') { e.preventDefault(); $('.search input').focus(); return; }
+    if (e.key === 'Escape') { if (S.selected.size) { S.selected.clear(); updateSelection(); } return; }
+    if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); S.selected = new Set(S.list.map(itemKey)); updateSelection(); return; }
+    if (e.key === 'Enter' && sel.length === 1) { openItem(sel[0]); return; }
+    if (e.key === 'Backspace' && !sel.length && S.route.view === 'drive' && S.route.path !== '/') { location.hash = driveHash(dirname(S.route.path)); return; }
+    if (S.readOnly) return;
+    if (e.altKey && !mod) {
+      const dir = S.route.view === 'drive' ? S.route.path : '/';
+      const k = e.code;
+      if (k === 'KeyC') { e.preventDefault(); newFolder(dir); return; }
+      if (k === 'KeyU') { e.preventDefault(); pickFiles(dir, false); return; }
+      if (k === 'KeyI') { e.preventDefault(); pickFiles(dir, true); return; }
+    }
+    if (S.route.view === 'trash') {
+      if ((e.key === 'Delete' || (isMac && mod && e.key === 'Backspace')) && sel.length) purgeTrash(sel);
+      return;
+    }
+    if ((e.key === 'Delete' || (isMac && mod && e.key === 'Backspace')) && sel.length) { e.preventDefault(); trash(sel); return; }
+    if (e.key === 'F2' && sel.length === 1) { e.preventDefault(); rename(sel[0]); return; }
+    if (mod && e.key.toLowerCase() === 'c' && sel.length) { setClipboard('copy', sel); return; }
+    if (mod && e.key.toLowerCase() === 'x' && sel.length) { setClipboard('cut', sel); return; }
+    if (mod && e.key.toLowerCase() === 'v' && S.clipboard && S.route.view === 'drive') { e.preventDefault(); paste(); return; }
+    if (e.key.toLowerCase() === 's' && !mod && sel.length) { star(sel, !sel.every(i => i.starred)); }
+  });
+}
+
+function setClipboard(mode, sel) {
+  S.clipboard = { mode, paths: sel.map(i => i.path) };
+  toast(`${mode === 'cut' ? 'Вырезано' : 'Скопировано'}: ${objects(sel.length)}. Откройте папку и нажмите ${isMac ? '⌘' : 'Ctrl+'}V`);
+  if (mode === 'cut') renderContent();
+}
+async function paste() {
+  const cb = S.clipboard;
+  if (!cb) return;
+  const copy = cb.mode === 'copy';
+  await moveTo(cb.paths, S.route.path, copy);
+  if (!copy) S.clipboard = null;
+}
+
+// ---------- drag & drop ----------
+const DND_TYPE = 'application/x-gfiles';
+let dragPaths = null;
+function bindDnD() {
+  const main = $('#main');
+  const content = $('.content');
+  document.addEventListener('dragstart', e => {
+    const itemEl = e.target.closest?.('.content .item');
+    if (!itemEl) return;
+    const i = +itemEl.dataset.i, it = S.list[i];
+    if (!S.selected.has(itemKey(it))) { S.selected = new Set([itemKey(it)]); S.anchor = i; updateSelection(); }
+    dragPaths = selectedItems().map(x => x.path);
+    e.dataTransfer.setData(DND_TYPE, JSON.stringify(dragPaths));
+    e.dataTransfer.setData('text/plain', dragPaths.join('\n'));
+    e.dataTransfer.effectAllowed = 'copyMove';
+    const ghost = document.createElement('div');
+    ghost.style.cssText = 'position:absolute;top:-1000px;left:-1000px;padding:10px 16px;border-radius:12px;background:var(--selected);color:var(--selected-text);font:500 14px var(--font);box-shadow:var(--shadow-2);display:flex;gap:10px;align-items:center;max-width:280px';
+    ghost.innerHTML = dragPaths.length === 1 ? `${typeIcon(it)}<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(it.name)}</span>` : `${icon('copy', 'sm')}${objects(dragPaths.length)}`;
+    document.body.appendChild(ghost);
+    e.dataTransfer.setDragImage(ghost, 20, 20);
+    setTimeout(() => ghost.remove(), 0);
+  });
+  document.addEventListener('dragend', () => { dragPaths = null; clearDropTargets(); });
+
+  const dropTargetOf = e => {
+    const t = e.target.closest?.('[data-drop], .content .item');
+    if (!t) return null;
+    if (t.matches('.item')) {
+      const it = S.list[+t.dataset.i];
+      if (!it || !it.isDir || it.trashId) return null;
+      if (dragPaths && dragPaths.includes(it.path)) return null;
+      return { el: t, path: it.path };
+    }
+    return { el: t, path: t.dataset.drop };
+  };
+  const isFiles = e => e.dataTransfer && Array.from(e.dataTransfer.types).includes('Files') && !dragPaths;
+
+  let overlayDepth = 0;
+  document.addEventListener('dragover', e => {
+    if (S.readOnly) return;
+    if (!dragPaths && !isFiles(e)) return;
+    const t = dropTargetOf(e);
+    clearDropTargets();
+    if (t) {
+      e.preventDefault();
+      t.el.classList.add('drop-target');
+      e.dataTransfer.dropEffect = dragPaths && (e.altKey || e.ctrlKey) ? 'copy' : dragPaths ? 'move' : 'copy';
+    } else if (isFiles(e) && main.contains(e.target) && S.route.view === 'drive') {
+      e.preventDefault();
+      e.dataTransfer.dropEffect = 'copy';
+    }
+  });
+  main.addEventListener('dragenter', e => {
+    if (!isFiles(e) || S.readOnly || S.route.view !== 'drive') return;
+    if (overlayDepth++ === 0) {
+      const name = S.route.path === '/' ? 'Мой диск' : basename(S.route.path);
+      main.insertAdjacentHTML('beforeend', `<div class="drop-overlay"><div>${icon('upload')}Отпустите, чтобы загрузить в «${esc(name)}»</div></div>`);
+    }
+  });
+  main.addEventListener('dragleave', e => {
+    if (!isFiles(e) || S.readOnly) return;
+    if (--overlayDepth <= 0) { overlayDepth = 0; $('.drop-overlay')?.remove(); }
+  });
+  document.addEventListener('drop', async e => {
+    overlayDepth = 0;
+    $('.drop-overlay')?.remove();
+    if (S.readOnly) return;
+    const t = dropTargetOf(e);
+    clearDropTargets();
+    if (dragPaths) {
+      if (!t) return;
+      e.preventDefault();
+      const paths = dragPaths;
+      dragPaths = null;
+      await moveTo(paths, t.path, e.altKey || e.ctrlKey);
+      return;
+    }
+    if (!e.dataTransfer?.types.includes('Files')) return;
+    const dest = t ? t.path : (main.contains(e.target) && S.route.view === 'drive' ? S.route.path : null);
+    if (dest == null) return;
+    e.preventDefault();
+    const files = await collectDropped(e.dataTransfer);
+    if (files.length) uploads.add(files, dest);
+  });
+  content.addEventListener('dragleave', e => { if (!content.contains(e.relatedTarget)) clearDropTargets(); });
+}
+function clearDropTargets() { $$('.drop-target').forEach(n => n.classList.remove('drop-target')); }
+
+async function collectDropped(dt) {
+  const entries = Array.from(dt.items || []).map(i => i.webkitGetAsEntry && i.webkitGetAsEntry()).filter(Boolean);
+  if (!entries.length) return Array.from(dt.files).map(f => ({ file: f, rel: f.name }));
+  const out = [];
+  const readAll = reader => new Promise(res => {
+    const acc = [];
+    const next = () => reader.readEntries(batch => { if (!batch.length) res(acc); else { acc.push(...batch); next(); } }, () => res(acc));
+    next();
+  });
+  async function walk(entry, prefix) {
+    if (entry.isFile) {
+      const file = await new Promise(res => entry.file(res, () => res(null)));
+      if (file) out.push({ file, rel: prefix + file.name });
+    } else if (entry.isDirectory) {
+      const children = await readAll(entry.createReader());
+      for (const c of children) await walk(c, prefix + entry.name + '/');
+    }
+  }
+  for (const en of entries) await walk(en, '');
+  return out;
+}
+
+// ---------- file operations ----------
+function download(items) {
+  if (items.length === 1 && !items[0].isDir) {
+    triggerDownload(rawUrl(items[0].path, '&download=1'));
+  } else {
+    triggerDownload('/api/zip?' + items.map(i => 'path=' + enc(i.path)).join('&'));
+    toast('Подготовка архива…');
+  }
+}
+function triggerDownload(url) {
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = '';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+}
+
+async function newFolder(dir) {
+  const name = await promptDialog('Новая папка', 'Без названия');
+  if (!name) return;
+  try {
+    await api('POST', '/api/mkdir', { dir, name });
+    if (S.route.view === 'drive' && S.route.path === dir) {
+      await reload();
+      selectByPath(joinPath(dir, name));
+    }
+  } catch (e) { toast(e.message); }
+}
+
+async function newTextFile(dir) {
+  const name = await promptDialog('Новый текстовый документ', 'Без названия.txt', { selectStem: true });
+  if (!name) return;
+  try {
+    const it = await api('POST', '/api/newfile', { dir, name });
+    if (S.route.view === 'drive' && S.route.path === dir) await reload();
+    openViewer([it], 0, true);
+  } catch (e) { toast(e.message); }
+}
+
+async function rename(it) {
+  const name = await promptDialog('Переименовать', it.name, { selectStem: !it.isDir, ok: 'OK' });
+  if (!name || name === it.name) return;
+  try {
+    const res = await api('POST', '/api/rename', { path: it.path, name });
+    await reload();
+    selectByPath(res.path);
+  } catch (e) { toast(e.message); }
+}
+
+async function duplicate(items) {
+  const byDir = {};
+  items.forEach(i => (byDir[dirname(i.path)] ||= []).push(i.path));
+  try {
+    for (const [dir, paths] of Object.entries(byDir)) await api('POST', '/api/move', { paths, dest: dir, copy: true });
+    toast(`Создано копий: ${items.length}`);
+    reload();
+    loadUsage();
+  } catch (e) { toast(e.message); }
+}
+
+async function star(items, on) {
+  try {
+    await api('POST', '/api/star', { paths: items.map(i => i.path), starred: on });
+    items.forEach(i => { i.starred = on; });
+    if (S.route.view === 'starred' && !on) reload(); else renderContent(), renderToolbar();
+    toast(on ? 'Добавлено в помеченные' : 'Удалено из помеченных');
+  } catch (e) { toast(e.message); }
+}
+
+async function trash(items) {
+  if (!items.length) return;
+  try {
+    const res = await api('POST', '/api/delete', { paths: items.map(i => i.path) });
+    S.selected.clear();
+    await reload();
+    loadUsage();
+    if (res.errors?.length) { toast(res.errors.join('; ')); return; }
+    const ids = res.trashIds;
+    toast(items.length === 1 ? `Объект «${items[0].name}» перемещён в корзину` : `${objects(items.length)} перемещено в корзину`, {
+      action: { label: 'Отменить', fn: async () => { await api('POST', '/api/trash/restore', { ids }); reload(); toast('Действие отменено'); } },
+    });
+  } catch (e) { toast(e.message); }
+}
+
+async function restoreTrash(items) {
+  try {
+    const res = await api('POST', '/api/trash/restore', { ids: items.map(i => i.trashId) });
+    S.selected.clear();
+    await reload();
+    if (res.errors?.length) toast(res.errors.join('; '));
+    else toast(`Восстановлено: ${objects(res.restored.length)}`, res.restored.length === 1 ? { action: { label: 'Показать', fn: () => { location.hash = driveHash(dirname(res.restored[0])); } } } : {});
+  } catch (e) { toast(e.message); }
+}
+
+async function purgeTrash(items) {
+  const ok = await confirmDialog('Удалить навсегда?', items.length === 1 ? `Объект «${esc(items[0].name)}» будет удалён без возможности восстановления.` : `${objects(items.length)} будут удалены без возможности восстановления.`, 'Удалить навсегда');
+  if (!ok) return;
+  try {
+    await api('POST', '/api/trash/delete', { ids: items.map(i => i.trashId) });
+    S.selected.clear();
+    await reload();
+    loadUsage();
+    toast('Удалено навсегда');
+  } catch (e) { toast(e.message); }
+}
+
+async function emptyTrash() {
+  const ok = await confirmDialog('Очистить корзину?', 'Все объекты в корзине будут удалены навсегда. Отменить это действие будет невозможно.', 'Очистить корзину');
+  if (!ok) return;
+  try {
+    await api('POST', '/api/trash/empty');
+    await reload();
+    loadUsage();
+    toast('Корзина очищена');
+  } catch (e) { toast(e.message); }
+}
+
+async function moveTo(paths, dest, copy) {
+  paths = paths.filter(p => copy || dirname(p) !== dest);
+  if (!paths.length) return;
+  try {
+    const res = await api('POST', '/api/move', { paths, dest, copy });
+    S.selected.clear();
+    await reload();
+    if (copy) loadUsage();
+    const destName = dest === '/' ? 'Мой диск' : basename(dest);
+    if (res.errors?.length) toast(res.errors.join('; '));
+    else toast(`${objects(res.items.length)} ${copy ? 'скопировано' : 'перемещено'} в «${destName}»`, { action: { label: 'Открыть', fn: () => { location.hash = driveHash(dest); } } });
+  } catch (e) { toast(e.message); }
+}
+
+function selectByPath(p) {
+  const i = S.list.findIndex(x => x.path === p);
+  if (i < 0) return;
+  S.selected = new Set([itemKey(S.list[i])]);
+  S.anchor = i;
+  updateSelection();
+  $(`.content .item[data-i="${i}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+function copyText(t) {
+  navigator.clipboard?.writeText(t).then(() => toast('Скопировано в буфер обмена'), () => toast(t));
+}
+
+// ---------- uploads ----------
+function pickFiles(dir, folder) {
+  const input = $(folder ? '#folder-input' : '#file-input');
+  input.value = '';
+  input.onchange = () => {
+    const files = Array.from(input.files).map(f => ({ file: f, rel: f.webkitRelativePath || f.name }));
+    if (files.length) uploads.add(files, dir);
+  };
+  input.click();
+}
+
+const uploads = (() => {
+  const queue = [];
+  let running = 0, collapsed = false, el = null;
+  const LIMIT = 3;
+  const active = () => queue.some(u => u.status === 'queued' || u.status === 'uploading');
+
+  function add(files, dir) {
+    for (const f of files) queue.push({ file: f.file, rel: f.rel, dir, status: 'queued', loaded: 0, xhr: null, error: '' });
+    collapsed = false;
+    draw();
+    pump();
+  }
+  function pump() {
+    while (running < LIMIT) {
+      const u = queue.find(x => x.status === 'queued');
+      if (!u) break;
+      start(u);
+    }
+    if (!active()) finished();
+  }
+  function start(u) {
+    running++;
+    u.status = 'uploading';
+    const xhr = new XMLHttpRequest();
+    u.xhr = xhr;
+    const q = `dir=${enc(u.dir)}&name=${enc(u.rel)}&mtime=${u.file.lastModified || 0}`;
+    xhr.open('POST', '/api/upload?' + q);
+    xhr.setRequestHeader('X-Requested-With', 'gfiles');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    xhr.upload.onprogress = e => { u.loaded = e.loaded; drawSoon(); };
+    xhr.onload = () => {
+      if (xhr.status === 401) { showLogin(); }
+      if (xhr.status >= 200 && xhr.status < 300) u.status = 'done';
+      else { u.status = 'error'; try { u.error = JSON.parse(xhr.responseText).error; } catch { u.error = xhr.statusText; } }
+      end(u);
+    };
+    xhr.onerror = () => { u.status = 'error'; u.error = 'Ошибка сети'; end(u); };
+    xhr.onabort = () => { u.status = 'cancelled'; end(u); };
+    xhr.send(u.file);
+  }
+  function end(u) {
+    running--;
+    u.xhr = null;
+    draw();
+    pump();
+  }
+  let reloadTimer;
+  function finished() {
+    clearTimeout(reloadTimer);
+    reloadTimer = setTimeout(() => { if (S.route.view !== 'trash') reload(); loadUsage(); }, 150);
+  }
+  let raf = 0;
+  function drawSoon() { if (!raf) raf = requestAnimationFrame(() => { raf = 0; draw(); }); }
+  function cancelAll() {
+    queue.forEach(u => { if (u.status === 'queued') u.status = 'cancelled'; u.xhr?.abort(); });
+    draw();
+  }
+  function close() {
+    if (active()) { cancelAll(); }
+    queue.length = 0;
+    el?.remove();
+    el = null;
+  }
+  function ring(p) {
+    const c = 2 * Math.PI * 9;
+    return `<svg class="ring" viewBox="0 0 22 22"><circle class="bg" cx="11" cy="11" r="9"/><circle class="fg" cx="11" cy="11" r="9" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - p)}"/></svg>`;
+  }
+  function draw() {
+    if (!queue.length) { el?.remove(); el = null; return; }
+    if (!el) {
+      el = document.createElement('div');
+      el.className = 'uploads';
+      document.body.appendChild(el);
+      el.addEventListener('click', e => {
+        const a = e.target.closest('[data-u]')?.dataset.u;
+        if (a === 'toggle') { collapsed = !collapsed; draw(); }
+        else if (a === 'close') close();
+        else if (a === 'cancel') cancelAll();
+        else if (a === 'open') { const u = queue[+e.target.closest('[data-idx]').dataset.idx]; if (u) location.hash = driveHash(joinPath(u.dir, u.rel).split('/').slice(0, -1).join('/') || '/'); }
+      });
+    }
+    const done = queue.filter(u => u.status === 'done').length;
+    const errs = queue.filter(u => u.status === 'error').length;
+    const act = active();
+    const total = queue.reduce((a, u) => a + (u.status === 'cancelled' ? 0 : u.file.size), 0);
+    const loaded = queue.reduce((a, u) => a + (u.status === 'done' ? u.file.size : u.status === 'uploading' ? u.loaded : 0), 0);
+    const title = act ? `Загрузка: ${objects(queue.length - done - errs - queue.filter(u => u.status === 'cancelled').length)}` :
+      `Загружено: ${objects(done)}${errs ? `, ошибок: ${errs}` : ''}`;
+    const rows = queue.slice(-200).map((u, k) => {
+      const idx = queue.length - Math.min(queue.length, 200) + k;
+      const it = { name: u.file.name, isDir: false };
+      let st;
+      if (u.status === 'done') st = `<span class="ok">${icon('check', 'sm')}</span>`;
+      else if (u.status === 'error') st = `<span class="err" title="${esc(u.error)}">${icon('error', 'sm')}</span>`;
+      else if (u.status === 'cancelled') st = `<span style="color:var(--text-3)">${icon('close', 'sm')}</span>`;
+      else st = ring(u.file.size ? u.loaded / u.file.size : 0);
+      return `<div class="u-row" data-idx="${idx}" ${u.status === 'done' ? 'data-u="open" style="cursor:pointer"' : ''} title="${esc(u.rel)}${u.error ? ' — ' + esc(u.error) : ''}">${typeIcon(it)}<span class="nm">${esc(u.file.name)}</span><span class="st">${st}</span></div>`;
+    }).join('');
+    el.innerHTML = `
+      <div class="u-head"><span>${title}</span>
+        <button class="icon-btn" data-u="toggle" title="${collapsed ? 'Развернуть' : 'Свернуть'}">${icon('dropdown', '', collapsed ? 'transform:rotate(180deg)' : '')}</button>
+        <button class="icon-btn" data-u="close" title="Закрыть">${icon('close')}</button></div>
+      ${collapsed ? '' : `${act ? `<div class="u-sub"><span>${fmtSize(loaded)} из ${fmtSize(total)}</span><button class="btn text" data-u="cancel">Отмена</button></div>` : ''}<div class="u-list">${rows}</div>`}`;
+  }
+  return { add, active };
+})();
+
+// ---------- menus ----------
+function closeMenus() { $$('.menu').forEach(m => m.remove()); }
+function closeAllOverlays() { closeMenus(); $$('.scrim, .viewer, .uploads, .snackbar, .backdrop').forEach(n => n.remove()); }
+
+function openMenu(items, anchor, opts = {}) {
+  closeMenus();
+  const m = document.createElement('div');
+  m.className = 'menu';
+  m.setAttribute('role', 'menu');
+  const actions = [];
+  m.innerHTML = items.map(it => {
+    if (it === '-') return '<hr>';
+    actions.push(it);
+    return `<button role="menuitem" data-k="${actions.length - 1}" class="${it.danger ? 'danger' : ''}" ${it.disabled ? 'disabled style="opacity:.7;cursor:default"' : ''}>${it.html || icon(it.icon || 'blank')}<span>${esc(it.label)}</span>${it.kbd ? `<span class="kbd">${it.kbd}</span>` : ''}</button>`;
+  }).join('');
+  document.body.appendChild(m);
+  let x, y;
+  if (anchor instanceof Element) {
+    const r = anchor.getBoundingClientRect();
+    x = opts.alignRight ? r.right - m.offsetWidth : r.left;
+    y = r.bottom + 4;
+  } else { x = anchor.x; y = anchor.y; }
+  const W = innerWidth, H = innerHeight;
+  if (x + m.offsetWidth > W - 8) x = W - m.offsetWidth - 8;
+  if (y + m.offsetHeight > H - 8) y = Math.max(8, (anchor instanceof Element ? anchor.getBoundingClientRect().top - 4 : y) - m.offsetHeight);
+  m.style.left = Math.max(8, x) + 'px';
+  m.style.top = Math.max(8, y) + 'px';
+  m.addEventListener('click', e => {
+    const b = e.target.closest('button[data-k]');
+    if (!b || b.disabled) return;
+    closeMenus();
+    actions[+b.dataset.k].fn?.();
+  });
+  m.addEventListener('keydown', e => {
+    const btns = $$('button:not([disabled])', m);
+    const i = btns.indexOf(document.activeElement);
+    if (e.key === 'ArrowDown') { e.preventDefault(); btns[(i + 1) % btns.length]?.focus(); }
+    if (e.key === 'ArrowUp') { e.preventDefault(); btns[(i - 1 + btns.length) % btns.length]?.focus(); }
+    if (e.key === 'Escape') closeMenus();
+  });
+  setTimeout(() => {
+    const off = e => {
+      if (!m.isConnected) return document.removeEventListener('mousedown', off, true);
+      if (!m.contains(e.target)) { closeMenus(); document.removeEventListener('mousedown', off, true); }
+    };
+    document.addEventListener('mousedown', off, true);
+  });
+}
+window.addEventListener('resize', closeMenus);
+window.addEventListener('blur', closeMenus);
+
+// ---------- dialogs ----------
+function dialog(html, onMount) {
+  return new Promise(resolve => {
+    const scrim = document.createElement('div');
+    scrim.className = 'scrim';
+    scrim.innerHTML = html;
+    document.body.appendChild(scrim);
+    const done = v => { scrim.remove(); document.removeEventListener('keydown', key, true); resolve(v); };
+    const key = e => { if (e.key === 'Escape') { e.stopPropagation(); done(null); } };
+    document.addEventListener('keydown', key, true);
+    scrim.addEventListener('mousedown', e => { if (e.target === scrim) done(null); });
+    onMount(scrim.firstElementChild, done);
+  });
+}
+
+function promptDialog(title, value = '', opts = {}) {
+  return dialog(`<form class="dialog"><h2>${esc(title)}</h2><input class="field" value="${esc(value)}" spellcheck="false">
+    <div class="actions"><button type="button" class="btn text" data-x>Отмена</button><button class="btn text" type="submit">${opts.ok || 'Создать'}</button></div></form>`,
+  (d, done) => {
+    const input = $('input', d);
+    input.focus();
+    const dot = value.lastIndexOf('.');
+    if (opts.selectStem && dot > 0) input.setSelectionRange(0, dot); else input.select();
+    d.onsubmit = e => { e.preventDefault(); const v = input.value.trim(); done(v || null); };
+    $('[data-x]', d).onclick = () => done(null);
+  });
+}
+
+function confirmDialog(title, html, ok = 'OK') {
+  return dialog(`<div class="dialog"><h2>${esc(title)}</h2><p>${html}</p>
+    <div class="actions"><button class="btn text" data-x>Отмена</button><button class="btn text" data-ok style="color:var(--danger)">${esc(ok)}</button></div></div>`,
+  (d, done) => {
+    $('[data-x]', d).onclick = () => done(false);
+    $('[data-ok]', d).onclick = () => done(true);
+    $('[data-ok]', d).focus();
+  }).then(Boolean);
+}
+
+async function moveDialog(items, copy) {
+  if (!items.length) return;
+  const exclude = items.filter(i => i.isDir).map(i => i.path);
+  const startDir = S.route.view === 'drive' ? S.route.path : dirname(items[0].path);
+  const title = (copy ? 'Копировать ' : 'Переместить ') + (items.length === 1 ? `«${items[0].name}»` : objects(items.length));
+  const dest = await dialog(`<div class="dialog picker"><h2 style="font-size:20px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(title)}</h2>
+    <div class="p-crumbs"></div><div class="p-list"></div>
+    <div class="actions"><button class="icon-btn" data-new title="Новая папка">${icon('newFolder')}</button><span class="grow"></span>
+    <button class="btn text" data-x>Отмена</button><button class="btn filled" data-ok>${copy ? 'Копировать' : 'Переместить'}</button></div></div>`,
+  (d, done) => {
+    let cur = startDir, sel = null;
+    const okBtn = $('[data-ok]', d);
+    async function show(dir) {
+      cur = dir; sel = null;
+      const parts = dir === '/' ? [] : dir.slice(1).split('/');
+      $('.p-crumbs', d).innerHTML = [`<button data-go="/" class="${parts.length ? '' : 'last'}">Мой диск</button>`,
+        ...parts.map((p, i) => icon('chevron') + `<button data-go="${esc('/' + parts.slice(0, i + 1).join('/'))}" class="${i === parts.length - 1 ? 'last' : ''}">${esc(p)}</button>`)].join('');
+      const list = $('.p-list', d);
+      list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+      try {
+        const r = await api('GET', `/api/list?path=${enc(dir)}`);
+        const coll = new Intl.Collator('ru', { numeric: true });
+        const dirs = r.items.filter(i => i.isDir).sort((a, b) => coll.compare(a.name, b.name));
+        list.innerHTML = dirs.length ? dirs.map(f => `<div class="p-row ${exclude.some(x => f.path === x || f.path.startsWith(x + '/')) ? 'disabled' : ''}" data-p="${esc(f.path)}">${icon('folder')}<span class="nm">${esc(f.name)}</span>${icon('chevron', 'sm')}</div>`).join('')
+          : '<div class="p-empty">Нет вложенных папок</div>';
+      } catch (e) { list.innerHTML = `<div class="p-empty">${esc(e.message)}</div>`; }
+      updateOk();
+    }
+    function target() { return sel || cur; }
+    function updateOk() {
+      const t = target();
+      const bad = !copy && items.every(i => dirname(i.path) === t);
+      okBtn.disabled = bad || exclude.some(x => t === x || t.startsWith(x + '/'));
+    }
+    d.addEventListener('click', e => {
+      const go = e.target.closest('[data-go]');
+      if (go) return show(go.dataset.go);
+      const row = e.target.closest('.p-row');
+      if (row) {
+        if (e.target.closest('svg.sm')) return show(row.dataset.p);
+        $$('.p-row', d).forEach(r => r.classList.toggle('sel', r === row && sel !== row.dataset.p));
+        sel = sel === row.dataset.p ? null : row.dataset.p;
+        updateOk();
+      }
+    });
+    d.addEventListener('dblclick', e => { const row = e.target.closest('.p-row'); if (row) show(row.dataset.p); });
+    $('[data-x]', d).onclick = () => done(null);
+    okBtn.onclick = () => done(target());
+    $('[data-new]', d).onclick = async () => {
+      const name = prompt('Название новой папки', 'Новая папка');
+      if (!name) return;
+      try { await api('POST', '/api/mkdir', { dir: cur, name }); await show(cur); } catch (err) { toast(err.message); }
+    };
+    show(startDir);
+  });
+  if (dest != null) moveTo(items.map(i => i.path), dest, copy);
+}
+
+// ---------- snackbar ----------
+let toastTimer;
+function toast(msg, opts = {}) {
+  $('.snackbar')?.remove();
+  clearTimeout(toastTimer);
+  const el = document.createElement('div');
+  el.className = 'snackbar';
+  el.innerHTML = `<span class="msg">${esc(msg)}</span>${opts.action ? `<button class="btn text">${esc(opts.action.label)}</button>` : ''}<button class="icon-btn" title="Закрыть">${icon('close', 'sm')}</button>`;
+  document.body.appendChild(el);
+  if (opts.action) $('.btn', el).onclick = () => { el.remove(); opts.action.fn(); };
+  $('.icon-btn', el).onclick = () => el.remove();
+  toastTimer = setTimeout(() => el.remove(), opts.timeout || (opts.action ? 8000 : 4000));
+}
+
+// ---------- viewer & editor ----------
+let viewer = null;
+function viewerDirty() { return viewer?.dirty; }
+
+function openViewer(files, index, edit = false) {
+  closeMenus();
+  if (!viewer) {
+    const el = document.createElement('div');
+    el.className = 'viewer';
+    document.body.appendChild(el);
+    viewer = { el, files, index, dirty: false };
+    el.addEventListener('click', viewerClick);
+    document.addEventListener('keydown', viewerKey, true);
+  }
+  Object.assign(viewer, { files, index, dirty: false, edit, text: null });
+  drawViewer();
+}
+
+async function closeViewer() {
+  if (!viewer) return;
+  if (viewer.dirty && !(await confirmDialog('Закрыть без сохранения?', 'Изменения в файле будут потеряны.', 'Закрыть'))) return;
+  document.removeEventListener('keydown', viewerKey, true);
+  viewer.el.remove();
+  viewer = null;
+}
+
+async function step(d) {
+  if (!viewer || viewer.files.length < 2) return;
+  if (viewer.dirty && !(await confirmDialog('Перейти без сохранения?', 'Изменения в файле будут потеряны.', 'Перейти'))) return;
+  viewer.index = (viewer.index + d + viewer.files.length) % viewer.files.length;
+  viewer.edit = false;
+  viewer.dirty = false;
+  drawViewer();
+}
+
+function viewerKey(e) {
+  if (!viewer || document.querySelector('.scrim')) return;
+  const inEditor = e.target.tagName === 'TEXTAREA';
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); if (viewer.edit) saveViewer(); return; }
+  if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeViewer(); return; }
+  if (inEditor) return;
+  if (e.key === 'ArrowLeft') { e.preventDefault(); step(-1); }
+  if (e.key === 'ArrowRight') { e.preventDefault(); step(1); }
+}
+
+function viewerClick(e) {
+  const a = e.target.closest('[data-v]')?.dataset.v;
+  if (!a) {
+    if (e.target.classList.contains('v-body')) closeViewer();
+    return;
+  }
+  const it = viewer.files[viewer.index];
+  if (a === 'close') closeViewer();
+  else if (a === 'prev') step(-1);
+  else if (a === 'next') step(1);
+  else if (a === 'download') download([it]);
+  else if (a === 'open') window.open(rawUrl(it.path), '_blank', 'noopener');
+  else if (a === 'edit') { viewer.edit = true; drawViewer(); }
+  else if (a === 'view') {
+    if (viewer.dirty) viewer.text = $('textarea', viewer.el).value;
+    viewer.edit = false; drawViewer();
+  }
+  else if (a === 'save') saveViewer();
+  else if (a === 'wrap') {
+    const wrap = localStorage.getItem('gf.wrap') !== '1';
+    localStorage.setItem('gf.wrap', wrap ? '1' : '0');
+    $('.editor', viewer.el)?.classList.toggle('wrap', wrap);
+  }
+}
+
+function drawViewer() {
+  const { el, files, index } = viewer;
+  const it = files[index];
+  const t = typeOf(it), ext = extOf(it.name);
+  const multi = files.length > 1;
+  const canEdit = !S.readOnly;
+  el.innerHTML = `
+    <div class="v-top">
+      <button class="icon-btn" data-v="close" title="Закрыть (Esc)">${icon('back')}</button>
+      <div class="nm">${typeIcon(it)}<span title="${esc(it.path)}">${esc(it.name)}</span></div>
+      <button class="icon-btn" data-v="open" title="Открыть в новой вкладке">${icon('openNew')}</button>
+      <button class="icon-btn" data-v="download" title="Скачать">${icon('download')}</button>
+    </div>
+    <div class="v-body"></div>`;
+  const body = $('.v-body', el);
+  if (multi) body.insertAdjacentHTML('beforeend', `<button class="icon-btn nav-btn prev" data-v="prev" title="Назад (←)">${icon('chevronLeft')}</button><button class="icon-btn nav-btn next" data-v="next" title="Вперёд (→)">${icon('chevron')}</button>`);
+  const put = html => body.insertAdjacentHTML('afterbegin', html);
+
+  if (t === 'image' && BROWSER_IMAGE.has(ext)) {
+    put(`<img src="${rawUrl(it.path)}&v=${new Date(it.modTime).getTime()}" alt="${esc(it.name)}">`);
+    $('img', body).onerror = () => { $('img', body).remove(); put(noPreview(it)); };
+  } else if (t === 'video' && BROWSER_VIDEO.has(ext) || ext === 'mkv') {
+    put(`<video src="${rawUrl(it.path)}" controls autoplay playsinline></video>`);
+    $('video', body).onerror = () => { $('video', body).remove(); put(noPreview(it, 'Браузер не может воспроизвести этот формат')); };
+  } else if (t === 'audio') {
+    put(`<div class="audio-card"><div class="disc">${icon('audio')}</div><audio src="${rawUrl(it.path)}" controls autoplay></audio></div>`);
+  } else if (t === 'pdf') {
+    put(`<iframe src="${rawUrl(it.path)}" title="${esc(it.name)}"></iframe>`);
+  } else if (isTextual(it) || (t === 'other' && it.size <= 2 << 20)) {
+    drawText(body, it, canEdit);
+  } else {
+    put(noPreview(it));
+  }
+}
+
+function noPreview(it, msg = 'Предварительный просмотр недоступен') {
+  return `<div class="no-preview">${typeIcon(it, 'big')}<div style="font-size:16px">${esc(msg)}</div>
+    <div style="color:#bdc1c6">${esc(it.name)} · ${fmtSize(it.size)}</div>
+    <button class="btn filled" data-v="download">${icon('download', 'sm')}Скачать</button></div>`;
+}
+
+async function drawText(body, it, canEdit) {
+  const v = viewer;
+  if (it.size > 8 << 20) { body.insertAdjacentHTML('afterbegin', noPreview(it, 'Файл слишком большой для просмотра')); return; }
+  let text = v.text;
+  if (text == null) {
+    body.insertAdjacentHTML('afterbegin', '<div class="spinner"></div>');
+    try {
+      const res = await fetch(rawUrl(it.path, '&text=1'), { cache: 'no-store', credentials: 'same-origin' });
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+      text = await res.text();
+    } catch (e) {
+      if (viewer !== v) return;
+      $('.spinner', body)?.remove();
+      body.insertAdjacentHTML('afterbegin', noPreview(it, e.message));
+      return;
+    }
+    if (viewer !== v || v.files[v.index] !== it) return;
+    $('.spinner', body)?.remove();
+    if (typeOf(it) === 'other' && /[\x00-\x08\x0E-\x1A]/.test(text.slice(0, 4000))) {
+      body.insertAdjacentHTML('afterbegin', noPreview(it));
+      return;
+    }
+    v.text = text;
+    v.original = text;
+  }
+  const isMd = /^(md|markdown)$/.test(extOf(it.name));
+  const wrap = localStorage.getItem('gf.wrap') === '1';
+  const lines = text.split('\n').length;
+  const bar = `<div class="tv-bar">
+      ${v.edit ? `<span>Редактирование</span><span class="dirty ${v.dirty ? '' : 'hidden'}">● не сохранено</span>` : `<span>${lines} ${plural(lines, 'строка', 'строки', 'строк')} · ${fmtSize(it.size)}</span>`}
+      <span class="grow"></span>
+      <button class="icon-btn" data-v="wrap" title="Перенос строк">${icon('wrap', 'sm')}</button>
+      ${v.edit ? `${isMd ? `<button class="btn text" data-v="view">${icon('eye', 'sm')}Просмотр</button>` : ''}<button class="btn filled" data-v="save" style="height:32px;padding:0 16px">${icon('save', 'xs')}Сохранить</button>`
+        : canEdit ? `<button class="btn tonal" data-v="edit" style="height:32px;padding:0 16px">${icon('edit', 'xs')}Редактировать</button>` : ''}
+    </div>`;
+  let main;
+  if (v.edit) {
+    main = `<div class="editor ${wrap ? 'wrap' : ''}"><div class="gutter"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea></div>`;
+  } else if (isMd) {
+    main = `<div class="md-body">${markdown(text)}</div>`;
+  } else {
+    main = `<div class="editor ${wrap ? 'wrap' : ''}"><div class="gutter"></div><pre></pre></div>`;
+  }
+  body.insertAdjacentHTML('afterbegin', `<div class="text-view">${bar}${main}</div>`);
+  const gutter = $('.gutter', body);
+  const updateGutter = src => {
+    if (!gutter) return;
+    const n = src.split('\n').length;
+    let s = '';
+    for (let i = 1; i <= n; i++) s += i + '\n';
+    gutter.textContent = s;
+  };
+  if (v.edit) {
+    const ta = $('textarea', body);
+    ta.value = text;
+    updateGutter(text);
+    ta.focus();
+    ta.setSelectionRange(0, 0);
+    ta.addEventListener('scroll', () => { gutter.scrollTop = ta.scrollTop; });
+    ta.addEventListener('input', () => {
+      v.dirty = ta.value !== v.original;
+      $('.dirty', body).classList.toggle('hidden', !v.dirty);
+      updateGutter(ta.value);
+    });
+    ta.addEventListener('keydown', e => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const { selectionStart: s, selectionEnd: en, value } = ta;
+        if (s === en && !e.shiftKey) { ta.setRangeText('\t', s, en, 'end'); }
+        else {
+          const ls = value.lastIndexOf('\n', s - 1) + 1;
+          const block = value.slice(ls, en);
+          const out = e.shiftKey ? block.replace(/^(\t| {1,4})/gm, '') : block.replace(/^/gm, '\t');
+          ta.setRangeText(out, ls, en, 'select');
+        }
+        ta.dispatchEvent(new Event('input'));
+      } else if (e.key === 'Enter') {
+        const s = ta.selectionStart, value = ta.value;
+        const ls = value.lastIndexOf('\n', s - 1) + 1;
+        const indent = value.slice(ls, s).match(/^[\t ]*/)[0];
+        if (indent) { e.preventDefault(); ta.setRangeText('\n' + indent, s, ta.selectionEnd, 'end'); ta.dispatchEvent(new Event('input')); }
+      }
+    });
+  } else if (!isMd) {
+    $('pre', body).textContent = text;
+    updateGutter(text);
+    const pre = $('pre', body);
+    pre.addEventListener('scroll', () => { gutter.scrollTop = pre.scrollTop; });
+  }
+}
+
+async function saveViewer() {
+  const v = viewer;
+  if (!v || !v.edit) return;
+  const it = v.files[v.index];
+  const ta = $('textarea', v.el);
+  const content = ta.value;
+  const btn = $('[data-v="save"]', v.el);
+  btn.disabled = true;
+  try {
+    const res = await api('PUT', `/api/save?path=${enc(it.path)}`, content);
+    Object.assign(it, { size: res.size, modTime: res.modTime });
+    v.original = content;
+    v.text = content;
+    v.dirty = false;
+    $('.dirty', v.el)?.classList.add('hidden');
+    toast('Сохранено');
+    reload();
+  } catch (e) { toast('Не удалось сохранить: ' + e.message); }
+  finally { btn.disabled = false; }
+}
+
+// minimal, safe markdown renderer (input is escaped first)
+function markdown(src) {
+  const inline = s => esc(s)
+    .replace(/`([^`]+)`/g, '<code>$1</code>')
+    .replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>')
+    .replace(/(^|[\s(])[*_]([^*_\s][^*_]*)[*_](?=[\s).,!?:;]|$)/g, '$1<em>$2</em>')
+    .replace(/~~([^~]+)~~/g, '<del>$1</del>')
+    .replace(/\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+  const lines = src.replace(/\r\n?/g, '\n').split('\n');
+  const out = [];
+  let i = 0;
+  while (i < lines.length) {
+    const l = lines[i];
+    let m;
+    if (/^```/.test(l)) {
+      const buf = [];
+      i++;
+      while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]);
+      i++;
+      out.push(`<pre><code>${esc(buf.join('\n'))}</code></pre>`);
+    } else if ((m = l.match(/^(#{1,6})\s+(.*)/))) {
+      out.push(`<h${m[1].length}>${inline(m[2])}</h${m[1].length}>`); i++;
+    } else if (/^\s*([-*_])(\s*\1){2,}\s*$/.test(l)) {
+      out.push('<hr>'); i++;
+    } else if (/^>\s?/.test(l)) {
+      const buf = [];
+      while (i < lines.length && /^>\s?/.test(lines[i])) buf.push(lines[i++].replace(/^>\s?/, ''));
+      out.push(`<blockquote>${markdown(buf.join('\n'))}</blockquote>`);
+    } else if (/^\s*([-*+]|\d+\.)\s+/.test(l)) {
+      const ordered = /^\s*\d+\./.test(l);
+      const buf = [];
+      while (i < lines.length && /^\s*([-*+]|\d+\.)\s+/.test(lines[i])) {
+        buf.push(`<li>${inline(lines[i].replace(/^\s*([-*+]|\d+\.)\s+/, '').replace(/^\[ \]\s/, '☐ ').replace(/^\[x\]\s/i, '☑ '))}</li>`);
+        i++;
+      }
+      out.push(ordered ? `<ol>${buf.join('')}</ol>` : `<ul>${buf.join('')}</ul>`);
+    } else if (/^\|.*\|\s*$/.test(l) && /^\|?[\s:-]+\|/.test(lines[i + 1] || '')) {
+      const row = (r, tag) => '<tr>' + r.replace(/^\||\|\s*$/g, '').split('|').map(c => `<${tag}>${inline(c.trim())}</${tag}>`).join('') + '</tr>';
+      let html = '<table>' + row(l, 'th');
+      i += 2;
+      while (i < lines.length && /^\|.*\|\s*$/.test(lines[i])) html += row(lines[i++], 'td');
+      out.push(html + '</table>');
+    } else if (!l.trim()) {
+      i++;
+    } else {
+      const buf = [];
+      while (i < lines.length && lines[i].trim() && !/^(#{1,6}\s|```|>|\s*([-*+]|\d+\.)\s)/.test(lines[i])) buf.push(inline(lines[i++]));
+      if (!buf.length) buf.push(inline(lines[i++]));
+      out.push(`<p>${buf.join('<br>')}</p>`);
+    }
+  }
+  return out.join('\n');
+}
+
+init();

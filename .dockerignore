@@ -1,0 +1,7 @@
+.git
+.forgejo
+.claude
+*.md
+docker-compose*.yml
+.env
+data/
