@@ -79,4 +79,4 @@ and waits for the container to become healthy. No registry, SSH or secrets are i
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).
 
-From the outside the service is reachable through nginx on the proxy host: https://files.example.com
+For HTTPS, put it behind a reverse proxy such as nginx.
