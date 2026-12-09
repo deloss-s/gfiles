@@ -3,8 +3,8 @@
 # the git repository (GFILES_SOURCE), no checkout needed. Rebuild with
 # `docker compose up -d --build`.
 #
-# The Forgejo deploy finds that folder by itself (labels of the running container),
-# builds the image from the commit it runs on, and refreshes this file there.
+# The Forgejo deploy uses the folder /linux-all/selfhosted/docker/gfiles: it replaces
+# this file there, builds the image from the commit it runs on and runs compose there.
 name: gfiles
 
 services:
@@ -18,9 +18,6 @@ services:
     # Same guard as filebrowser-quantum: never start on an empty mount point.
     entrypoint: ["sh", "-c", "test -f /data/.mount_ok && exec /usr/local/bin/gfiles || (echo 'Storage not mounted — refusing to start'; exit 1)"]
     user: "${PUID:-0}:${PGID:-0}"
-    # Lets the deploy find the stack folder (and its .env) next time.
-    labels:
-      gfiles.stack-dir: ${GFILES_STACK_DIR:-}
     ports:
       - "${GFILES_PORT:-13000}:13000"
     volumes:
