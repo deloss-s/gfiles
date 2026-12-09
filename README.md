@@ -57,7 +57,7 @@ docker compose up -d --build
 
 1. **build** — собирает Docker-образ и пушит его в реестр Forgejo:
    `git.example.com/kamil/gfiles:<sha>` и `:latest`;
-2. **deploy** — по SSH копирует `docker-compose.yml` на сервер, (опционально) пишет `.env`,
+2. **deploy** — по SSH на `docker-host` копирует `docker-compose.yml` на сервер, (опционально) пишет `.env`,
    делает `docker compose pull && up -d` и проверяет, что сервис отвечает на порту 13000.
 
 ### Forgejo runner
@@ -79,12 +79,12 @@ container:
 |---|---|---|---|
 | `REGISTRY_TOKEN` | secret | да | Токен доступа Forgejo с правом `write:package` |
 | `REGISTRY_USER` | secret | нет | Пользователь реестра (по умолчанию — автор push) |
-| `DEPLOY_HOST` | secret | да | Сервер для деплоя |
 | `DEPLOY_USER` | secret | да | SSH-пользователь (в группе `docker`) |
 | `DEPLOY_SSH_KEY` | secret | да | Приватный SSH-ключ |
 | `DEPLOY_KNOWN_HOSTS` | secret | нет | Строка known_hosts; если нет — `ssh-keyscan` |
 | `GFILES_PASSWORD` | secret | нет* | Пароль входа; если задан, CI перезаписывает `.env` на сервере |
 | `GFILES_SECRET` | secret | нет | Ключ подписи сессий (`openssl rand -hex 32`) |
+| `DEPLOY_HOST` | variable | нет | Сервер для деплоя (`docker-host`) |
 | `DEPLOY_PATH` | variable | нет | Каталог с compose на сервере (`/opt/gfiles`) |
 | `DEPLOY_PORT` | variable | нет | SSH-порт (`22`) |
 | `GFILES_DATA_DIR` | variable | нет | Папка с файлами на сервере (`/srv/files`) |
