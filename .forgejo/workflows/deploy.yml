@@ -2,7 +2,8 @@
 #
 # The Forgejo runner lives on the Docker host and mounts the host's Docker socket, so this job
 # builds the image and (re)creates the container right there: no registry, no
-# SSH, no repository secrets. Everything (compose file, .env) comes from the repo.
+# SSH, no repository secrets. The compose file comes from the repo; the password
+# and session secret live outside it, in /opt/gfiles/.env on the Docker host.
 name: build-and-deploy
 
 # Manual only: Actions → build-and-deploy → Run workflow.
@@ -27,6 +28,27 @@ jobs:
           git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
             fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
           git checkout -q FETCH_HEAD
+
+      # .env is not in the repo. It is kept on the Docker host in /opt/gfiles/.env and read
+      # through the Docker socket. If it does not exist yet, it is created once
+      # from the password/secret of the currently running container.
+      - name: Load .env from the Docker host
+        run: |
+          cfg="docker run --rm -i -v /opt/gfiles:/cfg alpine:3.22"
+          if $cfg test -f /cfg/.env; then
+            $cfg cat /cfg/.env > .env
+            echo "Using /opt/gfiles/.env"
+          elif docker inspect gfiles >/dev/null 2>&1; then
+            docker inspect gfiles \
+              | jq -r '.[0].Config.Env[] | select(test("^(GFILES_PASSWORD|GFILES_SECRET)="))' \
+              | sed "s/^\([^=]*\)=\(.*\)$/\1='\2'/" > .env
+            grep -q '^GFILES_PASSWORD=' .env || { echo "::error::running container has no GFILES_PASSWORD"; exit 1; }
+            $cfg sh -c 'umask 077; cat > /cfg/.env' < .env
+            echo "Created /opt/gfiles/.env from the running container"
+          else
+            echo "::error::Create /opt/gfiles/.env on the Docker host (see .env.example), then run the workflow again"
+            exit 1
+          fi
 
       - name: Build and start
         run: |

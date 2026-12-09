@@ -1,3 +1,4 @@
 /gfiles
 /data/
 .DS_Store
+.env
