@@ -2,7 +2,10 @@
 
 package main
 
-import "syscall"
+import (
+	"os"
+	"syscall"
+)
 
 // diskUsage reports the file system like df: used = blocks in use, free = what
 // a regular user can still write. Blocks reserved for root (5% on ext4 by
@@ -14,4 +17,14 @@ func diskUsage(p string) (total, used, free uint64, ok bool) {
 	}
 	bs := uint64(st.Bsize)
 	return uint64(st.Blocks) * bs, (uint64(st.Blocks) - uint64(st.Bfree)) * bs, uint64(st.Bavail) * bs, true
+}
+
+// hardLink returns the device and inode of a file that has more than one hard
+// link, so the index can count its size once; zero for ordinary files.
+func hardLink(fi os.FileInfo) linkKey {
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	if !ok || st.Nlink <= 1 || fi.IsDir() {
+		return linkKey{}
+	}
+	return linkKey{dev: uint64(st.Dev), ino: uint64(st.Ino)}
 }
