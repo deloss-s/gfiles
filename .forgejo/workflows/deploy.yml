@@ -49,7 +49,15 @@ jobs:
           fi
           case "$stack" in
             /*) echo "Stack folder: $stack" ;;
-            *) echo "::error::Stack folder unknown: put GFILES_STACK_DIR=/path/to/stack into $BOOT_ENV on the Docker host (see .env.example) and run again"; exit 1 ;;
+            *)
+              if ! $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
+                echo "::error::Stack folder unknown: the running container has no gfiles.stack-dir label and $BOOT_ENV does not exist on the Docker host. Create it from .env.example (with GFILES_STACK_DIR) and run again"
+              elif [ -n "$stack" ]; then
+                echo "::error::GFILES_STACK_DIR in $BOOT_ENV must be an absolute path, got: $stack"
+              else
+                echo "::error::Stack folder unknown: $BOOT_ENV has no GFILES_STACK_DIR line. Add GFILES_STACK_DIR=/path/to/stack to it and run again"
+              fi
+              exit 1 ;;
           esac
           cfg="docker run --rm -i -v $stack:/stack -v $(dirname "$BOOT_ENV"):/boot:ro alpine:3.22"
           if ! $cfg test -f /stack/.env; then
