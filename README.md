@@ -84,17 +84,15 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 
 **Forgejo pipeline.** [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
 Actions → build-and-deploy → Run workflow (pushing to `main` does not deploy). The Forgejo runner lives on the Docker host
-and uses that machine's Docker socket, so the job:
+and uses that machine's Docker socket. The stack folder is `STACK_DIR` at the top of the workflow
+(`/linux-all/selfhosted/docker/gfiles`); its `.env` is written by hand. The job:
 
-1. finds the stack folder: the `GFILES_STACK_DIR` repository variable in Forgejo (Settings → Actions → Variables;
-   needed for a deploy with no container yet), else the `gfiles.stack-dir` label of the running container (from `GFILES_STACK_DIR`), else the
-   folder `docker compose up` was run in (its compose label, if it has a `.env`), else `GFILES_STACK_DIR` from
-   `/opt/gfiles/.env` (older installs; that file is then moved into the stack folder);
-2. reads `.env` from there and refreshes the folder's `docker-compose.yml` from the repository;
-3. builds the image from the commit it runs on, recreates the container and waits for it to become healthy.
+1. checks that `.env` is there and has a password, and replaces the folder's `docker-compose.yml` with the repository's;
+2. builds the image from the commit it runs on;
+3. runs `docker compose up -d` in the stack folder and waits for the container to become healthy.
 
-No registry, SSH or secrets are involved. Edit `docker-compose.yml` in the repository: the copy in the stack folder is
-overwritten on every deploy.
+No registry, SSH, secrets or Forgejo variables are involved. Edit `docker-compose.yml` in the repository: the copy in
+the stack folder is overwritten on every deploy.
 
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).

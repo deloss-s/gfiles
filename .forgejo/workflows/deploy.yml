@@ -2,9 +2,11 @@
 #
 # The Forgejo runner lives on the Docker host and mounts the host's Docker socket, so this job
 # builds the image and (re)creates the container right there: no registry, no
-# SSH, no repository secrets. All settings live in .env in the stack folder on the host
-# (not in the repo); its path is itself a setting, GFILES_STACK_DIR. Each deploy also
-# refreshes a copy of docker-compose.yml there, so the stack can be managed by hand too.
+# SSH, no repository secrets or variables.
+#
+# The stack lives in STACK_DIR on the host, like any other stack: .env there is
+# written by hand (see .env.example, not in the repo); docker-compose.yml there is
+# replaced from the repository on every deploy, and compose is run in that folder.
 name: build-and-deploy
 
 # Manual only: Actions → build-and-deploy → Run workflow.
@@ -12,9 +14,7 @@ on:
   workflow_dispatch:
 
 env:
-  # Read only when the stack folder is not known yet (first deploy, or no running
-  # container): it must contain GFILES_STACK_DIR and is moved into that folder.
-  BOOT_ENV: /opt/gfiles/.env
+  STACK_DIR: /linux-all/selfhosted/docker/gfiles
 
 defaults:
   run:
@@ -39,69 +39,33 @@ jobs:
             fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
           git checkout -q FETCH_HEAD
 
-      # The job container can't see host folders, so they are reached through
-      # throwaway containers that mount them.
-      - name: Prepare the stack folder
-        env:
-          # Optional repository variable (Settings → Actions → Variables): the stack
-          # folder on the Docker host. Lets the first deploy run with no container.
-          VAR_STACK_DIR: ${{ vars.GFILES_STACK_DIR }}
+      # The job container can't see host folders, so the stack folder is reached
+      # through a throwaway container that mounts it.
+      - name: Update the stack folder
         run: |
-          echo "GFILES_STACK_DIR repository variable: ${VAR_STACK_DIR:-<not set>}"
-          envval() { sed -n "s/^$1=//p" | tail -n 1 | sed "s/^[\"']//; s/[\"']$//"; }
-          boot="docker run --rm -i -v $(dirname "$BOOT_ENV"):/boot:ro alpine:3.22"
-          labels="$(docker inspect gfiles 2>/dev/null | jq -c '.[0].Config.Labels // {}' || echo '{}')"
-          # 0) the GFILES_STACK_DIR repository variable
-          stack="$VAR_STACK_DIR"
-          # 1) the label the running container got from GFILES_STACK_DIR
-          [ -n "$stack" ] || stack="$(jq -r '.["gfiles.stack-dir"] // empty' <<<"$labels")"
-          # 2) the folder `docker compose up` was run in by hand (has a .env)
-          if [ -z "$stack" ]; then
-            wd="$(jq -r '.["com.docker.compose.project.working_dir"] // empty' <<<"$labels")"
-            case "$wd" in
-              # --mount (not -v): fails instead of creating a missing host folder
-              /*) if docker run --rm --mount "type=bind,src=$wd,dst=/stack,readonly" alpine:3.22 test -f /stack/.env 2>/dev/null; then stack="$wd"; fi ;;
-            esac
+          host="docker run --rm -i -v $STACK_DIR:/stack alpine:3.22"
+          if ! $host test -f /stack/.env; then
+            echo "::error::No $STACK_DIR/.env on the Docker host: create it from .env.example and run again"
+            exit 1
           fi
-          # 3) older installs: GFILES_STACK_DIR in the bootstrap file
-          if [ -z "$stack" ] && $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
-            stack="$($boot cat "/boot/$(basename "$BOOT_ENV")" | envval GFILES_STACK_DIR)"
-          fi
-          case "$stack" in
-            /*) echo "Stack folder: $stack" ;;
-            *)
-              if ! $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
-                echo "::error::Stack folder unknown: no GFILES_STACK_DIR repository variable, no gfiles container started from a stack folder, and no $BOOT_ENV. Set the variable in Settings → Actions → Variables (or run docker compose up -d in the stack folder once), then run this again"
-              elif [ -n "$stack" ]; then
-                echo "::error::GFILES_STACK_DIR in $BOOT_ENV must be an absolute path, got: $stack"
-              else
-                echo "::error::Stack folder unknown: set the GFILES_STACK_DIR repository variable (Settings → Actions → Variables) or add GFILES_STACK_DIR=/path/to/stack to $BOOT_ENV, and run again"
-              fi
-              exit 1 ;;
-          esac
-          cfg="docker run --rm -i -v $stack:/stack -v $(dirname "$BOOT_ENV"):/boot:ro alpine:3.22"
-          if ! $cfg test -f /stack/.env; then
-            $cfg test -f "/boot/$(basename "$BOOT_ENV")" || { echo "::error::No .env in $stack (see .env.example)"; exit 1; }
-            $cfg sh -c "umask 077; cp '/boot/$(basename "$BOOT_ENV")' /stack/.env"
-            echo "Moved $BOOT_ENV to $stack/.env (the old file can be deleted)"
-          fi
-          $cfg cat /stack/.env > .env
-          if [ "$(envval GFILES_STACK_DIR < .env)" != "$stack" ]; then
-            [ -z "$(envval GFILES_STACK_DIR < .env)" ] || { echo "::error::GFILES_STACK_DIR in $stack/.env points elsewhere; move the folder or fix the value"; exit 1; }
-            printf '\n# Folder of this stack on the Docker host (this file and a copy of docker-compose.yml)\nGFILES_STACK_DIR=%s\n' "$stack" | $cfg sh -c 'cat >> /stack/.env'
-            $cfg cat /stack/.env > .env
-          fi
-          grep -q '^GFILES_PASSWORD=' .env || { echo "::error::GFILES_PASSWORD is missing in $stack/.env"; exit 1; }
-          $cfg sh -c 'cat > /stack/docker-compose.yml' < docker-compose.yml
-          echo "Updated $stack/docker-compose.yml"
+          $host cat /stack/.env | grep -Eq "^GFILES_PASSWORD=['\"]?[^'\"[:space:]]" \
+            || { echo "::error::GFILES_PASSWORD is empty in $STACK_DIR/.env"; exit 1; }
+          $host sh -c 'cat > /stack/docker-compose.yml' < docker-compose.yml
+          echo "Updated $STACK_DIR/docker-compose.yml"
 
-      - name: Build and start
+      - name: Build
         run: |
-          docker compose version
-          # Build from this checkout (compose would fetch GFILES_SOURCE instead).
           docker build -t gfiles:latest .
-          docker compose up -d --no-build --remove-orphans
           docker image prune -f
+
+      # Run compose in the stack folder itself (same path inside the helper
+      # container), so the stack can then be handled from there by hand.
+      - name: Start
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -v "$STACK_DIR:$STACK_DIR" -w "$STACK_DIR" \
+            docker:cli compose up -d --no-build --remove-orphans
 
       - name: Health check
         run: |
