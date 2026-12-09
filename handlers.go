@@ -23,9 +23,9 @@ const uploadTmpPrefix = ".~gfiles-"
 // ---------- read-only handlers ----------
 
 func (a *App) handleUsage(w http.ResponseWriter, r *http.Request) {
-	total, free, ok := diskUsage(a.cfg.Root)
+	total, used, free, ok := diskUsage(a.cfg.Root)
 	writeJSON(w, map[string]any{
-		"name": a.cfg.Name, "total": total, "free": free, "used": total - free, "ok": ok,
+		"name": a.cfg.Name, "total": total, "free": free, "used": used, "ok": ok,
 		"index": a.idx.Status(),
 	})
 }

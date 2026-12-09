@@ -2,4 +2,4 @@
 
 package main
 
-func diskUsage(string) (total, free uint64, ok bool) { return 0, 0, false }
+func diskUsage(string) (total, used, free uint64, ok bool) { return 0, 0, 0, false }
