@@ -56,7 +56,6 @@ jobs:
       - name: Build
         run: |
           docker build -t gfiles:latest .
-          docker image prune -f
 
       # Run compose in the stack folder itself (same path inside the helper
       # container), so the stack can then be handled from there by hand.
@@ -78,3 +77,19 @@ jobs:
           echo "::error::gfiles did not become healthy"
           docker logs --tail 50 gfiles
           exit 1
+
+      # Runs even if a step above failed. Only build leftovers are removed:
+      # other stacks' images, containers, volumes and networks are not touched.
+      - name: Clean up
+        if: always()
+        run: |
+          df -h / | tail -n 1 | awk '{print "Disk before: " $3 " used, " $4 " free"}'
+          # old gfiles images left untagged by the new build
+          docker image prune -f
+          # BuildKit build cache (layers, go module and compile caches)
+          docker builder prune -af
+          # images used only while building/deploying: the Go build stage and helpers
+          for img in $(sed -n 's/^FROM \([^ ]*\) AS build.*/\1/p' Dockerfile) docker:cli; do
+            docker image rm "$img" >/dev/null 2>&1 && echo "Removed $img" || true
+          done
+          df -h / | tail -n 1 | awk '{print "Disk after:  " $3 " used, " $4 " free"}'
