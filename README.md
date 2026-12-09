@@ -11,71 +11,72 @@
   </tr>
 </table>
 
-Веб-интерфейс для просмотра, редактирования и управления файлами в папке на сервере.
-Вдохновлён [gtsteffaniak/filebrowser](https://github.com/gtsteffaniak/filebrowser), интерфейс сделан в стиле Google Drive.
+A web UI to browse, edit and manage the files in a folder on your server.
+Inspired by [gtsteffaniak/filebrowser](https://github.com/gtsteffaniak/filebrowser), with an interface in the style of Google Drive.
 
-Один бинарник на Go без внешних зависимостей, фронтенд — чистый JS, встроен в бинарник (`go:embed`).
+A single Go binary with no external dependencies; the frontend is plain JavaScript embedded into the binary (`go:embed`).
 
-## Возможности
+## Features
 
-- Сетка с превью изображений и список с сортировкой (название / дата / размер), фильтр по типу
-- Панель «Создать»: папка, загрузка файлов, загрузка папки, текстовый документ
-- Drag & drop: загрузка файлов и целых папок из ОС, перемещение объектов в папки, хлебные крошки и «Мой диск»
-- Выделение рамкой, Ctrl/⌘/Shift-клик, контекстное меню (ПКМ), панель действий над выделением
-- Переименование, перемещение и копирование (диалог выбора папки), «Создать копию», скачивание (папки и выделение — zip «на лету»)
-- Корзина с восстановлением и «Отменить» после удаления; автоочистка через 30 дней
-- Индексация всего хранилища при старте (параллельно) и раз в сутки (`GFILES_INDEX_INTERVAL`); изменения через gfiles и снаружи подхватываются на лету
-- Точный размер папок в списке, заполненность диска с индикатором индексации в сайдбаре
-- Быстрый поиск по индексу: часть имени (несколько слов в любом порядке), подсказки при вводе, фильтры по типу, дате изменения, размеру и папке; в строке поиска понимает `type:video`, `ext:pdf`, `in:/папка`
-- «Starred folders» в сайдбаре — закреплённые папки с ручной сортировкой перетаскиванием, «Недавние»
-- Просмотрщик: изображения, видео, аудио, PDF, текст/код с номерами строк, рендер Markdown; навигация ← →
-- Встроенный редактор текстовых файлов (Tab/Shift+Tab, автоотступ, Ctrl/⌘+S)
-- Панель «Сведения» (размер папки, число файлов, права)
-- Очередь загрузок с прогрессом как в Drive, отмена
-- Светлая/тёмная тема автоматически по настройке браузера и устройства, адаптивная вёрстка для телефона
-- Горячие клавиши: `/` поиск, `Delete` в корзину, `F2` переименовать, `Ctrl+A`, `Ctrl+C/X/V`, `Enter` открыть, `Backspace` вверх, `Alt+C` новая папка, `Alt+U` загрузить файлы, `S` пометить
+- Grid with image previews and a list view with sorting (name / date / size), type filter and a 4-step size slider for rows and tiles
+- "New" menu: folder, file upload, folder upload, new file with any name and extension
+- Drag & drop: upload files and whole folders from the OS, move items into folders, onto breadcrumbs, "My Drive" or starred folders
+- Marquee selection, Ctrl/⌘/Shift-click, context menu, action bar for the selection
+- Rename, move and copy (folder picker dialog), "Make a copy", download (folders and multi-selection are zipped on the fly)
+- Trash with restore and "Undo" after delete; items are purged automatically after 30 days
+- The whole storage is indexed at startup (in parallel) and once a day (`GFILES_INDEX_INTERVAL`); changes made through GFiles or outside of it are picked up on the fly
+- Exact folder sizes in the list, disk usage meter with index status in the sidebar (hover it to see when the last index ran)
+- Fast indexed search: partial names (several words in any order), suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
+- "Starred folders" in the sidebar: pinned folders, reordered by drag & drop
+- Full breadcrumb path to the current folder
+- Viewer: images, video, audio, PDF, text/code with line numbers, rendered Markdown; ← → navigation
+- Built-in text editor (Tab/Shift+Tab, auto-indent, Ctrl/⌘+S)
+- Details panel (folder size, number of files, permissions)
+- Drive-style upload queue with progress and cancel
+- Light/dark theme follows the browser and OS setting; responsive layout for phones
+- Keyboard shortcuts: `/` search, `Delete` move to trash, `F2` rename, `Ctrl+A`, `Ctrl+C/X/V`, `Enter` open, `Backspace` go up, `Alt+C` new folder, `Alt+U` upload files, `S` star/unstar a folder
 
-## Настройка (переменные окружения)
+## Configuration (environment variables)
 
-| Переменная | По умолчанию | Описание |
+| Variable | Default | Description |
 |---|---|---|
-| `GFILES_ROOT` | `/data` | Папка с файлами |
-| `GFILES_ADDR` | `:13000` | Адрес и порт |
-| `GFILES_USER` | `admin` | Логин |
-| `GFILES_PASSWORD` | — | Пароль. Если не задан, при старте в лог пишется случайный |
-| `GFILES_SECRET` | случайный | Ключ подписи сессий; задайте, чтобы сессии переживали перезапуск |
-| `GFILES_NOAUTH` | `false` | Отключить вход (если авторизация на reverse proxy) |
-| `GFILES_READONLY` | `false` | Режим только для чтения |
-| `GFILES_TRASH_TTL` | `720h` | Через сколько удалять объекты из корзины (`0` — не удалять) |
-| `GFILES_NAME` | имя папки | Название хранилища в сайдбаре |
-| `GFILES_INDEX_INTERVAL` | `24h` | Период полной переиндексации (`0` — только при старте) |
+| `GFILES_ROOT` | `/data` | Folder with the files |
+| `GFILES_ADDR` | `:13000` | Listen address and port |
+| `GFILES_USER` | `admin` | Login |
+| `GFILES_PASSWORD` | — | Password. If empty, a random one is printed to the log at startup |
+| `GFILES_SECRET` | random | Session signing key; set it so sessions survive restarts |
+| `GFILES_NOAUTH` | `false` | Disable login (when auth is done by a reverse proxy) |
+| `GFILES_READONLY` | `false` | Read-only mode |
+| `GFILES_TRASH_TTL` | `720h` | How long items stay in the trash (`0` keeps them forever) |
+| `GFILES_NAME` | folder name | Storage name shown in the sidebar |
+| `GFILES_INDEX_INTERVAL` | `24h` | Full re-index interval (`0` indexes only at startup) |
 
-Служебные данные (корзина, кэш превью, помеченные) хранятся в `<GFILES_ROOT>/.gfiles` и в интерфейсе не видны.
+Service data (trash, thumbnail cache, starred folders) is kept in `<GFILES_ROOT>/.gfiles` and is hidden in the UI.
 
-## Локальный запуск
+## Run locally
 
 ```bash
 GFILES_ROOT=./data GFILES_PASSWORD=secret go run .
 ```
 
-Откройте http://localhost:13000
+Open http://localhost:13000
 
-## Деплой
+## Deploy
 
-Всё берётся из репозитория, в Forgejo ничего настраивать не нужно.
+Everything comes from the repository; nothing has to be configured in Forgejo.
 
-- [docker-compose.yml](docker-compose.yml) — сервис, все параметры берутся из переменных;
-- `.env` — пароль и секрет сессий. **В репозитории его нет**: на the Docker host он лежит в `/opt/gfiles/.env`,
-  пайплайн читает его оттуда через Docker-сокет. Если файла ещё нет, при первом деплое он создаётся
-  из пароля и секрета запущенного контейнера. Шаблон — [.env.example](.env.example);
-  всё остальное (папка `/mnt/nas`, порт `13000`, логин `admin` и т. д.) имеет значения по умолчанию в compose.
+- [docker-compose.yml](docker-compose.yml) — the service; every setting comes from a variable with a sensible default.
+- `.env` — password and session secret. **It is not in the repository**: on the Docker host it lives in `/opt/gfiles/.env`
+  and the pipeline reads it from there through the Docker socket. If the file does not exist yet, the first deploy
+  creates it from the password and secret of the running container. Template: [.env.example](.env.example).
+  Everything else (folder `/mnt/nas`, port `13000`, login `admin`, etc.) has defaults in the compose file.
 
-Пайплайн [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) запускается только вручную:
-Actions → build-and-deploy → Run workflow (push в `main` деплой не запускает). Раннер Forgejo работает на the Docker host
-с Docker-сокетом этой машины, поэтому задача просто делает там `docker compose up -d --build`
-и ждёт, пока контейнер станет healthy. Реестр, SSH и секреты не используются.
+The pipeline [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
+Actions → build-and-deploy → Run workflow (pushing to `main` does not deploy). The Forgejo runner lives on the Docker host
+and uses that machine's Docker socket, so the job simply runs `docker compose up -d --build` there
+and waits for the container to become healthy. No registry, SSH or secrets are involved.
 
-Как и filebrowser-quantum, контейнер не стартует, если в папке с файлами нет `.mount_ok`
-(защита от записи в пустую точку монтирования).
+Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
+(protection against writing into an empty mount point).
 
-Снаружи сервис доступен через nginx на the proxy host: https://files.example.com
+From the outside the service is reachable through nginx on the proxy host: https://files.example.com
