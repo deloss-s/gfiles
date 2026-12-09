@@ -15,6 +15,9 @@ env:
   # Read only when the stack folder is not known yet (first deploy, or no running
   # container): it must contain GFILES_STACK_DIR and is moved into that folder.
   BOOT_ENV: /opt/gfiles/.env
+  # Optional repository variable (Settings → Actions → Variables): the stack folder
+  # on the Docker host. Lets the very first deploy run with no container at all.
+  VAR_STACK_DIR: ${{ vars.GFILES_STACK_DIR }}
 
 defaults:
   run:
@@ -46,8 +49,10 @@ jobs:
           envval() { sed -n "s/^$1=//p" | tail -n 1 | sed "s/^[\"']//; s/[\"']$//"; }
           boot="docker run --rm -i -v $(dirname "$BOOT_ENV"):/boot:ro alpine:3.22"
           labels="$(docker inspect gfiles 2>/dev/null | jq -c '.[0].Config.Labels // {}' || echo '{}')"
+          # 0) the GFILES_STACK_DIR repository variable
+          stack="$VAR_STACK_DIR"
           # 1) the label the running container got from GFILES_STACK_DIR
-          stack="$(jq -r '.["gfiles.stack-dir"] // empty' <<<"$labels")"
+          [ -n "$stack" ] || stack="$(jq -r '.["gfiles.stack-dir"] // empty' <<<"$labels")"
           # 2) the folder `docker compose up` was run in by hand (has a .env)
           if [ -z "$stack" ]; then
             wd="$(jq -r '.["com.docker.compose.project.working_dir"] // empty' <<<"$labels")"
@@ -64,11 +69,11 @@ jobs:
             /*) echo "Stack folder: $stack" ;;
             *)
               if ! $boot test -f "/boot/$(basename "$BOOT_ENV")"; then
-                echo "::error::Stack folder unknown: no gfiles container started from a stack folder, and no $BOOT_ENV. Put docker-compose.yml and .env (see .env.example) into a folder on the Docker host, run docker compose up -d there once, then run this again"
+                echo "::error::Stack folder unknown: no GFILES_STACK_DIR repository variable, no gfiles container started from a stack folder, and no $BOOT_ENV. Set the variable in Settings → Actions → Variables (or run docker compose up -d in the stack folder once), then run this again"
               elif [ -n "$stack" ]; then
                 echo "::error::GFILES_STACK_DIR in $BOOT_ENV must be an absolute path, got: $stack"
               else
-                echo "::error::Stack folder unknown: $BOOT_ENV has no GFILES_STACK_DIR line. Add GFILES_STACK_DIR=/path/to/stack to it and run again"
+                echo "::error::Stack folder unknown: set the GFILES_STACK_DIR repository variable (Settings → Actions → Variables) or add GFILES_STACK_DIR=/path/to/stack to $BOOT_ENV, and run again"
               fi
               exit 1 ;;
           esac

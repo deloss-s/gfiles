@@ -86,7 +86,8 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 Actions → build-and-deploy → Run workflow (pushing to `main` does not deploy). The Forgejo runner lives on the Docker host
 and uses that machine's Docker socket, so the job:
 
-1. finds the stack folder: the `gfiles.stack-dir` label of the running container (from `GFILES_STACK_DIR`), else the
+1. finds the stack folder: the `GFILES_STACK_DIR` repository variable in Forgejo (Settings → Actions → Variables;
+   needed for a deploy with no container yet), else the `gfiles.stack-dir` label of the running container (from `GFILES_STACK_DIR`), else the
    folder `docker compose up` was run in (its compose label, if it has a `.env`), else `GFILES_STACK_DIR` from
    `/opt/gfiles/.env` (older installs; that file is then moved into the stack folder);
 2. reads `.env` from there and refreshes the folder's `docker-compose.yml` from the repository;
