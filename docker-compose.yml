@@ -1,0 +1,19 @@
+services:
+  gfiles:
+    image: ${GFILES_IMAGE:-git.example.com/kamil/gfiles:latest}
+    build: .
+    container_name: gfiles
+    restart: unless-stopped
+    # Run as the owner of the files on the host (id -u / id -g).
+    user: "${PUID:-1000}:${PGID:-1000}"
+    ports:
+      - "${GFILES_PORT:-13000}:13000"
+    volumes:
+      - ${GFILES_DATA_DIR:-./data}:/data
+    environment:
+      GFILES_USER: ${GFILES_USER:-admin}
+      GFILES_PASSWORD: ${GFILES_PASSWORD:?set GFILES_PASSWORD in .env}
+      GFILES_SECRET: ${GFILES_SECRET:-}
+      GFILES_READONLY: ${GFILES_READONLY:-false}
+      GFILES_TRASH_TTL: ${GFILES_TRASH_TTL:-720h}
+      TZ: ${TZ:-Europe/Moscow}

@@ -1,0 +1,646 @@
+package main
+
+import (
+	"archive/zip"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"net/url"
+	"os"
+	"path"
+	"path/filepath"
+	"sort"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+const uploadTmpPrefix = ".~gfiles-"
+
+// ---------- read-only handlers ----------
+
+func (a *App) handleUsage(w http.ResponseWriter, r *http.Request) {
+	total, free, ok := diskUsage(a.cfg.Root)
+	writeJSON(w, map[string]any{"total": total, "free": free, "used": total - free, "ok": ok})
+}
+
+func (a *App) handleList(w http.ResponseWriter, r *http.Request) {
+	abs, rel, err := a.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	st, err := os.Stat(abs)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if !st.IsDir() {
+		jsonError(w, http.StatusBadRequest, "это не папка")
+		return
+	}
+	entries, err := os.ReadDir(abs)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	items := make([]Item, 0, len(entries))
+	for _, e := range entries {
+		if rel == "/" && e.Name() == metaDirName {
+			continue
+		}
+		if strings.HasPrefix(e.Name(), uploadTmpPrefix) {
+			continue
+		}
+		fi, err := e.Info()
+		if err != nil {
+			continue
+		}
+		items = append(items, a.itemFromInfo(filepath.Join(abs, e.Name()), fi))
+	}
+	writeJSON(w, map[string]any{"path": rel, "items": items})
+}
+
+func (a *App) handleInfo(w http.ResponseWriter, r *http.Request) {
+	abs, _, err := a.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	fi, err := os.Lstat(abs)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	it := a.itemFromInfo(abs, fi)
+	res := map[string]any{"item": it, "mode": fi.Mode().String()}
+	if it.IsDir {
+		var files, dirs, size int64
+		deadline := time.Now().Add(5 * time.Second)
+		partial := false
+		_ = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if p == a.metaDir {
+				return filepath.SkipDir
+			}
+			if time.Now().After(deadline) {
+				partial = true
+				return filepath.SkipAll
+			}
+			if p == abs {
+				return nil
+			}
+			if d.IsDir() {
+				dirs++
+			} else {
+				files++
+				if i, err := d.Info(); err == nil {
+					size += i.Size()
+				}
+			}
+			return nil
+		})
+		res["files"], res["dirs"], res["totalSize"], res["partial"] = files, dirs, size, partial
+	}
+	writeJSON(w, res)
+}
+
+func contentDisposition(kind, name string) string {
+	ascii := strings.Map(func(r rune) rune {
+		if r < 0x20 || r > 0x7e || r == '"' || r == '\\' {
+			return '_'
+		}
+		return r
+	}, name)
+	return fmt.Sprintf(`%s; filename="%s"; filename*=UTF-8''%s`, kind, ascii, url.PathEscape(name))
+}
+
+func (a *App) handleRaw(w http.ResponseWriter, r *http.Request) {
+	abs, _, err := a.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	f, err := os.Open(abs)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if st.IsDir() {
+		jsonError(w, http.StatusBadRequest, "это папка")
+		return
+	}
+	name := st.Name()
+	h := w.Header()
+	if r.URL.Query().Get("download") == "1" {
+		h.Set("Content-Disposition", contentDisposition("attachment", name))
+	} else {
+		h.Set("Content-Disposition", contentDisposition("inline", name))
+	}
+	// User content must never run scripts in our origin.
+	if !strings.EqualFold(filepath.Ext(name), ".pdf") {
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src 'self' data:; media-src 'self'; style-src 'unsafe-inline'")
+	}
+	if r.URL.Query().Get("text") == "1" {
+		h.Set("Content-Type", "text/plain; charset=utf-8")
+	}
+	h.Set("Cache-Control", "private, no-cache")
+	http.ServeContent(w, r, name, st.ModTime(), f)
+}
+
+var storedExt = map[string]bool{
+	".zip": true, ".gz": true, ".tgz": true, ".xz": true, ".bz2": true, ".7z": true, ".rar": true, ".zst": true,
+	".jpg": true, ".jpeg": true, ".png": true, ".gif": true, ".webp": true, ".heic": true, ".avif": true,
+	".mp4": true, ".mkv": true, ".mov": true, ".avi": true, ".webm": true, ".mp3": true, ".m4a": true,
+	".ogg": true, ".flac": true, ".opus": true, ".docx": true, ".xlsx": true, ".pptx": true,
+}
+
+func (a *App) handleZip(w http.ResponseWriter, r *http.Request) {
+	paths := r.URL.Query()["path"]
+	if len(paths) == 0 {
+		jsonError(w, http.StatusBadRequest, "no paths")
+		return
+	}
+	type src struct{ abs, base string }
+	var srcs []src
+	for _, p := range paths {
+		abs, rel, err := a.resolve(p)
+		if err != nil {
+			fsError(w, err)
+			return
+		}
+		if _, err := os.Stat(abs); err != nil {
+			fsError(w, err)
+			return
+		}
+		base := path.Base(rel)
+		if rel == "/" {
+			base = "files"
+		}
+		srcs = append(srcs, src{abs, base})
+	}
+	name := "gfiles-" + time.Now().Format("2006-01-02") + ".zip"
+	if len(srcs) == 1 {
+		name = srcs[0].base + ".zip"
+	}
+	w.Header().Set("Content-Type", "application/zip")
+	w.Header().Set("Content-Disposition", contentDisposition("attachment", name))
+	zw := zip.NewWriter(w)
+	defer zw.Close()
+	for _, s := range srcs {
+		_ = filepath.WalkDir(s.abs, func(p string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return nil
+			}
+			if p == a.metaDir {
+				return filepath.SkipDir
+			}
+			rel, _ := filepath.Rel(s.abs, p)
+			zname := filepath.ToSlash(filepath.Join(s.base, rel))
+			info, err := d.Info()
+			if err != nil {
+				return nil
+			}
+			if d.IsDir() {
+				_, err = zw.CreateHeader(&zip.FileHeader{Name: zname + "/", Modified: info.ModTime()})
+				return err
+			}
+			if !info.Mode().IsRegular() {
+				return nil
+			}
+			hdr, _ := zip.FileInfoHeader(info)
+			hdr.Name = zname
+			hdr.Method = zip.Deflate
+			if storedExt[strings.ToLower(filepath.Ext(p))] {
+				hdr.Method = zip.Store
+			}
+			zf, err := zw.CreateHeader(hdr)
+			if err != nil {
+				return err
+			}
+			f, err := os.Open(p)
+			if err != nil {
+				return nil
+			}
+			defer f.Close()
+			_, err = io.Copy(zf, f)
+			return err
+		})
+	}
+}
+
+// walkFiles walks the tree under abs, skipping the metadata dir, and calls fn
+// for every entry. It stops after maxEntries entries.
+func (a *App) walkFiles(abs string, maxEntries int, fn func(p string, d fs.DirEntry) bool) {
+	n := 0
+	_ = filepath.WalkDir(abs, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if p == a.metaDir {
+			return filepath.SkipDir
+		}
+		if p == abs || strings.HasPrefix(d.Name(), uploadTmpPrefix) {
+			return nil
+		}
+		n++
+		if n > maxEntries || !fn(p, d) {
+			return filepath.SkipAll
+		}
+		return nil
+	})
+}
+
+func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	abs, _, err := a.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	items := []Item{}
+	if q != "" {
+		terms := strings.Fields(q)
+		a.walkFiles(abs, 1_000_000, func(p string, d fs.DirEntry) bool {
+			name := strings.ToLower(d.Name())
+			for _, t := range terms {
+				if !strings.Contains(name, t) {
+					return true
+				}
+			}
+			if fi, err := d.Info(); err == nil {
+				items = append(items, a.itemFromInfo(p, fi))
+			}
+			return len(items) < 500
+		})
+	}
+	writeJSON(w, map[string]any{"items": items})
+}
+
+func (a *App) handleRecent(w http.ResponseWriter, r *http.Request) {
+	const keep = 80
+	var items []Item
+	a.walkFiles(a.cfg.Root, 1_000_000, func(p string, d fs.DirEntry) bool {
+		if d.IsDir() {
+			return true
+		}
+		fi, err := d.Info()
+		if err != nil {
+			return true
+		}
+		items = append(items, Item{Name: d.Name(), Path: a.relOf(p), Size: fi.Size(), ModTime: fi.ModTime()})
+		if len(items) > keep*4 {
+			sort.Slice(items, func(i, j int) bool { return items[i].ModTime.After(items[j].ModTime) })
+			items = items[:keep]
+		}
+		return true
+	})
+	sort.Slice(items, func(i, j int) bool { return items[i].ModTime.After(items[j].ModTime) })
+	if len(items) > keep {
+		items = items[:keep]
+	}
+	for i := range items {
+		items[i].Starred = a.isStarred(items[i].Path)
+	}
+	if items == nil {
+		items = []Item{}
+	}
+	writeJSON(w, map[string]any{"items": items})
+}
+
+// ---------- write handlers ----------
+
+func (a *App) handleMkdir(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Dir, Name string }
+	if err := readJSON(r, &req); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !validName(req.Name) {
+		fsError(w, errBadName)
+		return
+	}
+	abs, _, err := a.resolve(path.Join(cleanRel(req.Dir), req.Name))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if err := os.Mkdir(abs, 0o755); err != nil {
+		fsError(w, err)
+		return
+	}
+	fi, _ := os.Stat(abs)
+	writeJSON(w, a.itemFromInfo(abs, fi))
+}
+
+func (a *App) handleNewFile(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Dir, Name string }
+	if err := readJSON(r, &req); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !validName(req.Name) {
+		fsError(w, errBadName)
+		return
+	}
+	abs, _, err := a.resolve(path.Join(cleanRel(req.Dir), req.Name))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	f, err := os.OpenFile(abs, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	f.Close()
+	fi, _ := os.Stat(abs)
+	writeJSON(w, a.itemFromInfo(abs, fi))
+}
+
+// writeAtomic streams body into a temp file next to dst and renames it.
+func writeAtomic(dst string, body io.Reader, mode fs.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(dst), uploadTmpPrefix+"*")
+	if err != nil {
+		return err
+	}
+	ok := false
+	defer func() {
+		if !ok {
+			tmp.Close()
+			os.Remove(tmp.Name())
+		}
+	}()
+	if _, err := io.Copy(tmp, body); err != nil {
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmp.Name(), mode)
+	if err := os.Rename(tmp.Name(), dst); err != nil {
+		return err
+	}
+	ok = true
+	return nil
+}
+
+func (a *App) handleSave(w http.ResponseWriter, r *http.Request) {
+	abs, _, err := a.resolve(r.URL.Query().Get("path"))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	mode := fs.FileMode(0o644)
+	if st, err := os.Stat(abs); err == nil {
+		if st.IsDir() {
+			jsonError(w, http.StatusBadRequest, "это папка")
+			return
+		}
+		mode = st.Mode().Perm()
+	}
+	defer r.Body.Close()
+	if err := writeAtomic(abs, r.Body, mode); err != nil {
+		fsError(w, err)
+		return
+	}
+	fi, _ := os.Stat(abs)
+	writeJSON(w, a.itemFromInfo(abs, fi))
+}
+
+func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	name := strings.Trim(strings.ReplaceAll(q.Get("name"), "\\", "/"), "/")
+	if name == "" {
+		fsError(w, errBadName)
+		return
+	}
+	for _, seg := range strings.Split(name, "/") {
+		if !validName(seg) {
+			fsError(w, errBadName)
+			return
+		}
+	}
+	abs, _, err := a.resolve(path.Join(cleanRel(q.Get("dir")), name))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(abs), 0o755); err != nil {
+		fsError(w, err)
+		return
+	}
+	if q.Get("overwrite") != "1" {
+		abs = uniquePath(abs)
+	} else if st, err := os.Stat(abs); err == nil && st.IsDir() {
+		jsonError(w, http.StatusConflict, "папка с таким именем уже существует")
+		return
+	}
+	defer r.Body.Close()
+	if err := writeAtomic(abs, r.Body, 0o644); err != nil {
+		fsError(w, err)
+		return
+	}
+	if ms, err := strconv.ParseInt(q.Get("mtime"), 10, 64); err == nil && ms > 0 {
+		t := time.UnixMilli(ms)
+		_ = os.Chtimes(abs, t, t)
+	}
+	fi, _ := os.Stat(abs)
+	writeJSON(w, a.itemFromInfo(abs, fi))
+}
+
+func (a *App) handleRename(w http.ResponseWriter, r *http.Request) {
+	var req struct{ Path, Name string }
+	if err := readJSON(r, &req); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	req.Name = strings.TrimSpace(req.Name)
+	if !validName(req.Name) {
+		fsError(w, errBadName)
+		return
+	}
+	abs, rel, err := a.resolve(req.Path)
+	if err != nil || rel == "/" {
+		fsError(w, errForbidden)
+		return
+	}
+	newAbs, newRel, err := a.resolve(path.Join(path.Dir(rel), req.Name))
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if _, err := os.Lstat(newAbs); err == nil && !strings.EqualFold(newAbs, abs) {
+		fsError(w, fs.ErrExist)
+		return
+	}
+	if err := os.Rename(abs, newAbs); err != nil {
+		fsError(w, err)
+		return
+	}
+	a.moveStars(rel, newRel)
+	fi, _ := os.Lstat(newAbs)
+	writeJSON(w, a.itemFromInfo(newAbs, fi))
+}
+
+func (a *App) handleMove(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paths []string `json:"paths"`
+		Dest  string   `json:"dest"`
+		Copy  bool     `json:"copy"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	destAbs, destRel, err := a.resolve(req.Dest)
+	if err != nil {
+		fsError(w, err)
+		return
+	}
+	if st, err := os.Stat(destAbs); err != nil || !st.IsDir() {
+		jsonError(w, http.StatusBadRequest, "папка назначения не найдена")
+		return
+	}
+	var done []Item
+	var errs []string
+	for _, p := range req.Paths {
+		abs, rel, err := a.resolve(p)
+		if err != nil || rel == "/" {
+			errs = append(errs, p+": недоступно")
+			continue
+		}
+		if destRel == rel || strings.HasPrefix(destRel+"/", rel+"/") {
+			errs = append(errs, path.Base(rel)+": нельзя переместить папку в саму себя")
+			continue
+		}
+		target := filepath.Join(destAbs, filepath.Base(abs))
+		if !req.Copy && target == abs {
+			continue
+		}
+		target = uniquePath(target)
+		if req.Copy {
+			err = copyTree(abs, target)
+		} else {
+			err = moveTree(abs, target)
+			if err == nil {
+				a.moveStars(rel, a.relOf(target))
+			}
+		}
+		if err != nil {
+			errs = append(errs, path.Base(rel)+": "+err.Error())
+			continue
+		}
+		if fi, err := os.Lstat(target); err == nil {
+			done = append(done, a.itemFromInfo(target, fi))
+		}
+	}
+	writeJSON(w, map[string]any{"items": done, "errors": errs})
+}
+
+func moveTree(src, dst string) error {
+	err := os.Rename(src, dst)
+	if err == nil {
+		return nil
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) && errors.Is(le.Err, syscall.EXDEV) {
+		if err := copyTree(src, dst); err != nil {
+			os.RemoveAll(dst)
+			return err
+		}
+		return os.RemoveAll(src)
+	}
+	return err
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		target := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(target, info.Mode().Perm()|0o700)
+		case info.Mode()&fs.ModeSymlink != 0:
+			link, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, target)
+		case info.Mode().IsRegular():
+			in, err := os.Open(p)
+			if err != nil {
+				return err
+			}
+			defer in.Close()
+			out, err := os.OpenFile(target, os.O_CREATE|os.O_EXCL|os.O_WRONLY, info.Mode().Perm())
+			if err != nil {
+				return err
+			}
+			if _, err := io.Copy(out, in); err != nil {
+				out.Close()
+				return err
+			}
+			if err := out.Close(); err != nil {
+				return err
+			}
+			return os.Chtimes(target, info.ModTime(), info.ModTime())
+		}
+		return nil
+	})
+}
+
+func (a *App) handleDelete(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Paths     []string `json:"paths"`
+		Permanent bool     `json:"permanent"`
+	}
+	if err := readJSON(r, &req); err != nil {
+		jsonError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	ids := []string{}
+	var errs []string
+	for _, p := range req.Paths {
+		abs, rel, err := a.resolve(p)
+		if err != nil || rel == "/" {
+			errs = append(errs, p+": недоступно")
+			continue
+		}
+		if req.Permanent {
+			err = os.RemoveAll(abs)
+		} else {
+			var id string
+			id, err = a.trashItem(abs, rel)
+			if err == nil {
+				ids = append(ids, id)
+			}
+		}
+		if err != nil {
+			errs = append(errs, path.Base(rel)+": "+err.Error())
+			continue
+		}
+		a.dropStars(rel)
+	}
+	writeJSON(w, map[string]any{"trashIds": ids, "errors": errs})
+}

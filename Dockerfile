@@ -1,0 +1,18 @@
+# syntax=docker/dockerfile:1
+
+FROM golang:1.25-alpine AS build
+WORKDIR /src
+COPY . .
+RUN CGO_ENABLED=0 go vet ./... && \
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/gfiles .
+
+FROM alpine:3.22
+RUN apk add --no-cache ca-certificates tzdata wget && mkdir -p /data
+COPY --from=build /out/gfiles /usr/local/bin/gfiles
+ENV GFILES_ROOT=/data \
+    GFILES_ADDR=:13000
+EXPOSE 13000
+VOLUME ["/data"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=5s --retries=3 \
+  CMD wget -q -O /dev/null http://127.0.0.1:13000/ || exit 1
+ENTRYPOINT ["/usr/local/bin/gfiles"]
