@@ -18,8 +18,8 @@ import (
 const metaDirName = ".gfiles"
 
 var (
-	errForbidden = errors.New("путь недоступен")
-	errBadName   = errors.New("недопустимое имя")
+	errForbidden = errors.New("path is not accessible")
+	errBadName   = errors.New("invalid name")
 )
 
 type App struct {
@@ -205,11 +205,11 @@ func fsError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errBadName):
 		jsonError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, fs.ErrNotExist):
-		jsonError(w, http.StatusNotFound, "не найдено")
+		jsonError(w, http.StatusNotFound, "not found")
 	case errors.Is(err, fs.ErrExist):
-		jsonError(w, http.StatusConflict, "уже существует")
+		jsonError(w, http.StatusConflict, "an item with this name already exists")
 	case errors.Is(err, fs.ErrPermission):
-		jsonError(w, http.StatusForbidden, "нет прав доступа")
+		jsonError(w, http.StatusForbidden, "permission denied")
 	default:
 		jsonError(w, http.StatusInternalServerError, err.Error())
 	}

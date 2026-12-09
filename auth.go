@@ -94,7 +94,7 @@ func (a *App) handleLogin(w http.ResponseWriter, r *http.Request) {
 	passOK := subtle.ConstantTimeCompare([]byte(req.Password), []byte(a.cfg.Password)) == 1
 	if !userOK || !passOK {
 		time.Sleep(700 * time.Millisecond)
-		jsonError(w, http.StatusUnauthorized, "Неверный логин или пароль")
+		jsonError(w, http.StatusUnauthorized, "Wrong username or password")
 		return
 	}
 	http.SetCookie(w, &http.Cookie{

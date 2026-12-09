@@ -39,7 +39,7 @@ func (a *App) handleList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !st.IsDir() {
-		jsonError(w, http.StatusBadRequest, "это не папка")
+		jsonError(w, http.StatusBadRequest, "not a folder")
 		return
 	}
 	entries, err := os.ReadDir(abs)
@@ -138,7 +138,7 @@ func (a *App) handleRaw(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st.IsDir() {
-		jsonError(w, http.StatusBadRequest, "это папка")
+		jsonError(w, http.StatusBadRequest, "this is a folder")
 		return
 	}
 	name := st.Name()
@@ -407,7 +407,7 @@ func (a *App) handleSave(w http.ResponseWriter, r *http.Request) {
 	mode := fs.FileMode(0o644)
 	if st, err := os.Stat(abs); err == nil {
 		if st.IsDir() {
-			jsonError(w, http.StatusBadRequest, "это папка")
+			jsonError(w, http.StatusBadRequest, "this is a folder")
 			return
 		}
 		mode = st.Mode().Perm()
@@ -446,7 +446,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 	if q.Get("overwrite") != "1" {
 		abs = uniquePath(abs)
 	} else if st, err := os.Stat(abs); err == nil && st.IsDir() {
-		jsonError(w, http.StatusConflict, "папка с таким именем уже существует")
+		jsonError(w, http.StatusConflict, "a folder with this name already exists")
 		return
 	}
 	defer r.Body.Close()
@@ -512,7 +512,7 @@ func (a *App) handleMove(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if st, err := os.Stat(destAbs); err != nil || !st.IsDir() {
-		jsonError(w, http.StatusBadRequest, "папка назначения не найдена")
+		jsonError(w, http.StatusBadRequest, "destination folder not found")
 		return
 	}
 	var done []Item
@@ -520,11 +520,11 @@ func (a *App) handleMove(w http.ResponseWriter, r *http.Request) {
 	for _, p := range req.Paths {
 		abs, rel, err := a.resolve(p)
 		if err != nil || rel == "/" {
-			errs = append(errs, p+": недоступно")
+			errs = append(errs, p+": not accessible")
 			continue
 		}
 		if destRel == rel || strings.HasPrefix(destRel+"/", rel+"/") {
-			errs = append(errs, path.Base(rel)+": нельзя переместить папку в саму себя")
+			errs = append(errs, path.Base(rel)+": can't move a folder into itself")
 			continue
 		}
 		target := filepath.Join(destAbs, filepath.Base(abs))
@@ -624,7 +624,7 @@ func (a *App) handleDelete(w http.ResponseWriter, r *http.Request) {
 	for _, p := range req.Paths {
 		abs, rel, err := a.resolve(p)
 		if err != nil || rel == "/" {
-			errs = append(errs, p+": недоступно")
+			errs = append(errs, p+": not accessible")
 			continue
 		}
 		if req.Permanent {

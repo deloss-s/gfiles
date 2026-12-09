@@ -40,7 +40,7 @@ func (a *App) trashItem(abs, rel string) (string, error) {
 		os.Remove(box)
 		var le *os.LinkError
 		if errors.As(err, &le) && errors.Is(le.Err, syscall.EXDEV) {
-			return "", errors.New("файл на другом разделе, удалите его навсегда")
+			return "", errors.New("item is on another filesystem; delete it permanently instead")
 		}
 		return "", err
 	}
@@ -140,12 +140,12 @@ func (a *App) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		b, err := os.ReadFile(filepath.Join(a.trashDir, id+".json"))
 		if err != nil {
-			errs = append(errs, id+": не найдено")
+			errs = append(errs, id+": not found")
 			continue
 		}
 		var e TrashEntry
 		if err := json.Unmarshal(b, &e); err != nil {
-			errs = append(errs, id+": повреждено")
+			errs = append(errs, id+": corrupted trash entry")
 			continue
 		}
 		dstAbs, _, err := a.resolve(e.OrigPath)
