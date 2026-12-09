@@ -818,6 +818,7 @@ function renderStorage() {
       ${state !== 'ok' ? row('Scanned so far', `${num(ix.progress)} items`) : ''}
       ${ix.ready ? row('Contents', `${num(ix.files)} files · ${num(ix.dirs)} folders`) + row('Size of files', fmtSize(ix.size)) : ''}
       ${u.ok ? row('Disk', `${fmtSize(used)} used of ${fmtSize(total)}`) + row('Free', fmtSize(u.free)) : ''}
+      ${u.ok && total - used - u.free > total * 0.001 ? row('Reserved', `${fmtSize(total - used - u.free)} <span class="muted">(for root)</span>`) : ''}
     </dl>
   </div>`;
   el.className = 'storage' + (pct > 90 ? ' warn' : '');
