@@ -90,6 +90,8 @@ and uses that machine's Docker socket. The stack folder is `STACK_DIR` at the to
 1. checks that `.env` is there and has a password, and replaces the folder's `docker-compose.yml` with the repository's;
 2. builds the image from the commit it runs on;
 3. runs `docker compose up -d` in the stack folder and waits for the container to become healthy.
+4. cleans up, even after a failure: untagged old images, the whole build cache, the Go build image and the helper
+   `docker:cli` image (other stacks' images, containers, volumes and networks are left alone).
 
 No registry, SSH, secrets or Forgejo variables are involved. Edit `docker-compose.yml` in the repository: the copy in
 the stack folder is overwritten on every deploy.
