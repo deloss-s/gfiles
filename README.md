@@ -4,9 +4,12 @@
 
 <h1 align="center">GFiles</h1>
 
-<p align="center">
-  <img src="docs/screenshot.webp" alt="GFiles screenshot" width="900">
-</p>
+<table>
+  <tr>
+    <td width="50%"><img src="docs/screenshot-light.webp" alt="GFiles, light theme"></td>
+    <td width="50%"><img src="docs/screenshot-dark.webp" alt="GFiles, dark theme"></td>
+  </tr>
+</table>
 
 Веб-интерфейс для просмотра, редактирования и управления файлами в папке на сервере.
 Вдохновлён [gtsteffaniak/filebrowser](https://github.com/gtsteffaniak/filebrowser), интерфейс сделан в стиле Google Drive.
