@@ -761,7 +761,8 @@ function renderDetails() {
     const extra = [['Permissions', esc(d.mode)]];
     if (it.isDir) {
       extra.unshift(['Contents', `${d.files} ${plural(d.files, 'file', 'files')}, ${d.dirs} ${plural(d.dirs, 'folder', 'folders')}`]);
-      extra.unshift(['Size', fmtSize(d.totalSize) + (d.partial ? '+' : '')]);
+      extra.unshift(['Size', fmtSize(d.totalSize) + (d.partial ? '+' : '') +
+        (d.totalSize >= 1024 ? ` <span class="muted">(${d.totalSize.toLocaleString('en')} bytes)</span>` : '')]);
       if (!it.modTime) extra.push(['Modified', dfLong.format(new Date(d.item.modTime))]);
     }
     $('.d-rows', el)?.insertAdjacentHTML('beforeend', extra.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join(''));

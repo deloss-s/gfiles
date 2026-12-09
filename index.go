@@ -18,6 +18,11 @@ import (
 // recursive folder sizes, instant search and the "Recent" view. It is built
 // by a full scan at startup (and periodically), and kept up to date by the
 // write handlers through Refresh/Move.
+//
+// Folder sizes count a hard-linked file once, like `du --apparent-size`: a file
+// with several names inside one folder tree adds its size to that tree once.
+// Every folder keeps the set of such files below it (only files with more than
+// one link, so plain trees cost nothing extra).
 
 type node struct {
 	name   string
@@ -28,6 +33,67 @@ type node struct {
 	mod    int64            // unix seconds
 	nFiles int64            // folders: recursive number of files
 	nDirs  int64            // folders: recursive number of sub-folders
+	link   linkKey          // files with more than one hard link; zero otherwise
+	links  map[linkKey]linkRef // folders: hard-linked files below, nil if none
+}
+
+// linkKey identifies a file on disk (device + inode).
+type linkKey struct{ dev, ino uint64 }
+
+// linkRef counts how many names of one hard-linked file a folder tree holds.
+type linkRef struct {
+	n    int64
+	size int64
+}
+
+// eachLink calls fn for the hard-linked files a node brings to its parent.
+func (n *node) eachLink(fn func(linkKey, linkRef)) {
+	if n == nil {
+		return
+	}
+	if n.isDir() {
+		for k, r := range n.links {
+			fn(k, r)
+		}
+	} else if n.link != (linkKey{}) {
+		fn(n.link, linkRef{1, n.size})
+	}
+}
+
+// account adds (sign=+1) or removes (sign=-1) child c's totals to folder a only,
+// counting each hard-linked file once.
+func account(a, c *node, sign int64) {
+	size, files, dirs := c.contribution()
+	c.eachLink(func(k linkKey, r linkRef) {
+		cur := a.links[k]
+		others := cur.n // names of this file in a outside c
+		if sign < 0 {
+			others -= r.n
+		}
+		if others > 0 {
+			size -= r.size // a counts it already through another name
+		}
+		cur.n += sign * r.n
+		cur.size = r.size
+		if cur.n > 0 {
+			if a.links == nil {
+				a.links = map[linkKey]linkRef{}
+			}
+			a.links[k] = cur
+		} else {
+			delete(a.links, k)
+		}
+	})
+	a.size += sign * size
+	a.nFiles += sign * files
+	a.nDirs += sign * dirs
+}
+
+// accountUp applies account to p and every ancestor of p. mu must be held.
+func accountUp(p, c *node, sign int64) {
+	for ; p != nil; p = p.parent {
+		account(p, c, sign)
+	}
 }
 
 func (n *node) isDir() bool { return n.kids != nil }
@@ -162,7 +228,7 @@ func (ix *Index) scanDir(abs, name string, fi os.FileInfo, isRoot bool) *node {
 			subs = append(subs, &sub{abs: filepath.Join(abs, nm), name: nm, fi: info})
 			continue
 		}
-		n.kids[nm] = &node{name: nm, lower: lowerName(nm), parent: n, size: info.Size(), mod: info.ModTime().Unix()}
+		n.kids[nm] = &node{name: nm, lower: lowerName(nm), parent: n, size: info.Size(), mod: info.ModTime().Unix(), link: hardLink(info)}
 	}
 	var wg sync.WaitGroup
 	for _, s := range subs {
@@ -184,10 +250,7 @@ func (ix *Index) scanDir(abs, name string, fi os.FileInfo, isRoot bool) *node {
 		n.kids[s.name] = s.res
 	}
 	for _, k := range n.kids {
-		sz, f, d := k.contribution()
-		n.size += sz
-		n.nFiles += f
-		n.nDirs += d
+		account(n, k, 1)
 	}
 	return n
 }
@@ -214,27 +277,18 @@ func (ix *Index) lookup(rel string) *node {
 	return n
 }
 
-// propagate adds a delta to all ancestors starting at p. mu must be held.
-func propagate(p *node, size, files, dirs int64) {
-	for ; p != nil; p = p.parent {
-		p.size += size
-		p.nFiles += files
-		p.nDirs += dirs
-	}
-}
-
 // replace swaps parent's child `name` for nn (nil removes it). mu must be held.
 func replace(parent *node, name string, nn *node) {
-	old := parent.kids[name]
-	os1, of1, od1 := old.contribution()
+	if old := parent.kids[name]; old != nil {
+		accountUp(parent, old, -1)
+	}
 	if nn == nil {
 		delete(parent.kids, name)
-	} else {
-		nn.parent = parent
-		parent.kids[name] = nn
+		return
 	}
-	ns, nf, nd := nn.contribution()
-	propagate(parent, ns-os1, nf-of1, nd-od1)
+	nn.parent = parent
+	parent.kids[name] = nn
+	accountUp(parent, nn, 1)
 }
 
 // Refresh re-reads one path (file or whole folder) from disk.
@@ -258,7 +312,7 @@ func (ix *Index) Refresh(rel string) {
 		if fi.IsDir() {
 			nn = ix.scanDir(abs, name, fi, false)
 		} else {
-			nn = &node{name: name, lower: lowerName(name), size: fi.Size(), mod: fi.ModTime().Unix()}
+			nn = &node{name: name, lower: lowerName(name), size: fi.Size(), mod: fi.ModTime().Unix(), link: hardLink(fi)}
 		}
 	}
 	ix.mu.Lock()
