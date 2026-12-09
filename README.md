@@ -75,13 +75,15 @@ Open http://localhost:13000
 Everything comes from the repository; nothing has to be configured in Forgejo.
 
 - [docker-compose.yml](docker-compose.yml) — the service; every setting comes from a variable with a sensible default.
-- Stack folder on the Docker host — `/linux-all/selfhosted/docker/gfiles` (`STACK_DIR` in the workflow). It holds:
-  - `.env` — password, session secret, share link address. **It is not in the repository**: the pipeline reads it
-    from there through the Docker socket. If it does not exist yet, the first deploy moves the old `/opt/gfiles/.env`
-    there, or creates it from the settings of the running container. Template: [.env.example](.env.example).
+- Stack folder on the Docker host, set by `GFILES_STACK_DIR`. It holds:
+  - `.env` — all settings: stack folder, files folder, share link address (`GFILES_PUBLIC_URL`), password, session
+    secret. **It is not in the repository**. Template: [.env.example](.env.example).
   - `docker-compose.yml` — a copy refreshed on every deploy, so the stack can be handled from that folder like any other
     (`docker compose logs -f`, `restart`, `up -d` without `--build`). Edit it in the repository, not there.
 
+  The deploy finds the folder through a label the running container carries. On the very first deploy (no container
+  yet, or one started by an older version) it reads `GFILES_STACK_DIR` from `/opt/gfiles/.env` instead and moves that
+  file into the stack folder.
   Everything else (folder `/mnt/nas`, port `13000`, login `admin`, etc.) has defaults in the compose file.
 
 The pipeline [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
