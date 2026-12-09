@@ -7,7 +7,8 @@ RUN CGO_ENABLED=0 go vet ./... && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/gfiles .
 
 FROM alpine:3.22
-RUN apk add --no-cache ca-certificates tzdata wget && mkdir -p /data
+# ffmpeg: video previews in the grid
+RUN apk add --no-cache ca-certificates tzdata wget ffmpeg && mkdir -p /data
 COPY --from=build /out/gfiles /usr/local/bin/gfiles
 ENV GFILES_ROOT=/data \
     GFILES_ADDR=:13000

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
@@ -10,18 +12,37 @@ import (
 	_ "image/png"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 )
 
 const thumbSize = 320
 
 var thumbableExt = map[string]bool{".jpg": true, ".jpeg": true, ".png": true, ".gif": true}
 
+// Video frames are grabbed with ffmpeg when it is installed (it is in the image).
+var videoExt = map[string]bool{}
+
+func init() {
+	for _, e := range strings.Fields("mp4 m4v mkv mov avi webm wmv flv mpg mpeg ts m2ts mts 3gp ogv") {
+		videoExt["."+e] = true
+	}
+}
+
+var ffmpegPath, _ = exec.LookPath("ffmpeg")
+
+// videoThumbs reports whether video previews can be made (and cached).
+func (a *App) videoThumbs() bool { return ffmpegPath != "" && !a.cfg.ReadOnly }
+
 // limit concurrent decodes; big photos are memory-hungry.
 var thumbSem = make(chan struct{}, 3)
+
+// ffmpeg reads from (possibly network) storage: keep it to two at a time.
+var videoSem = make(chan struct{}, 2)
 var thumbLocks sync.Map
 
 func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
@@ -36,7 +57,12 @@ func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ext := strings.ToLower(filepath.Ext(abs))
-	if !thumbableExt[ext] || st.Size() > 60<<20 || a.cfg.ReadOnly {
+	isVideo := videoExt[ext]
+	if isVideo && !a.videoThumbs() {
+		jsonError(w, http.StatusNotFound, "no preview")
+		return
+	}
+	if !isVideo && (!thumbableExt[ext] || st.Size() > 60<<20 || a.cfg.ReadOnly) {
 		// Browsers can render it themselves (webp, svg, avif...) or we can't cache.
 		a.handleRaw(w, r) // serve the original (also works under share links)
 		return
@@ -50,6 +76,11 @@ func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
 		http.ServeFile(w, r, cached)
 		return
 	}
+	// A video ffmpeg could not read: don't try again until the file changes.
+	if _, err := os.Stat(cached + ".fail"); err == nil {
+		jsonError(w, http.StatusNotFound, "no preview")
+		return
+	}
 
 	mu, _ := thumbLocks.LoadOrStore(key, &sync.Mutex{})
 	mu.(*sync.Mutex).Lock()
@@ -57,7 +88,18 @@ func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
 		mu.(*sync.Mutex).Unlock()
 		thumbLocks.Delete(key)
 	}()
-	if _, err := os.Stat(cached); err != nil {
+	if _, err := os.Stat(cached); err != nil && isVideo {
+		videoSem <- struct{}{}
+		err = makeVideoThumb(abs, cached)
+		<-videoSem
+		if err != nil {
+			if os.MkdirAll(filepath.Dir(cached), 0o755) == nil {
+				os.WriteFile(cached+".fail", []byte(err.Error()), 0o644)
+			}
+			jsonError(w, http.StatusNotFound, "no preview")
+			return
+		}
+	} else if err != nil {
 		thumbSem <- struct{}{}
 		err = makeThumb(abs, cached)
 		<-thumbSem
@@ -105,6 +147,34 @@ func makeThumb(src, dst string) error {
 	}
 	o.Close()
 	return os.Rename(tmp, dst)
+}
+
+// makeVideoThumb saves a representative frame of a video as a JPEG. It seeks
+// a few seconds in (past black intros); short clips fall back to the start.
+func makeVideoThumb(src, dst string) error {
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return err
+	}
+	tmp := dst + ".tmp"
+	var last error
+	for _, at := range []string{"10", "1", "0"} {
+		ctx, cancel := context.WithTimeout(context.Background(), 45*time.Second)
+		cmd := exec.CommandContext(ctx, ffmpegPath, "-nostdin", "-v", "error", "-y",
+			"-ss", at, "-i", src, "-an", "-sn", "-frames:v", "1",
+			"-vf", fmt.Sprintf("thumbnail=12,scale='min(%d,iw)':-2", thumbSize*2),
+			"-q:v", "4", "-f", "image2", tmp)
+		out, err := cmd.CombinedOutput()
+		cancel()
+		if err == nil {
+			if st, e := os.Stat(tmp); e == nil && st.Size() > 0 {
+				return os.Rename(tmp, dst)
+			}
+			err = fmt.Errorf("no frame at %ss", at)
+		}
+		os.Remove(tmp)
+		last = fmt.Errorf("ffmpeg: %v: %s", err, bytes.TrimSpace(out))
+	}
+	return last
 }
 
 // downscale resizes img so its longest side is at most max, using box averaging.
