@@ -62,7 +62,10 @@ GFILES_ROOT=./data GFILES_PASSWORD=secret go run .
 Всё берётся из репозитория, в Forgejo ничего настраивать не нужно.
 
 - [docker-compose.yml](docker-compose.yml) — сервис, все параметры берутся из переменных;
-- [.env](.env) — значения этих переменных: папка с файлами (`/mnt/nas` на the Docker host), логин, пароль, порт `13000`.
+- `.env` — пароль и секрет сессий. **В репозитории его нет**: на the Docker host он лежит в `/opt/gfiles/.env`,
+  пайплайн читает его оттуда через Docker-сокет. Если файла ещё нет, при первом деплое он создаётся
+  из пароля и секрета запущенного контейнера. Шаблон — [.env.example](.env.example);
+  всё остальное (папка `/mnt/nas`, порт `13000`, логин `admin` и т. д.) имеет значения по умолчанию в compose.
 
 Пайплайн [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) запускается только вручную:
 Actions → build-and-deploy → Run workflow (push в `main` деплой не запускает). Раннер Forgejo работает на the Docker host

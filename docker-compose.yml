@@ -8,17 +8,17 @@ services:
     restart: unless-stopped
     # Same guard as filebrowser-quantum: never start on an empty mount point.
     entrypoint: ["sh", "-c", "test -f /data/.mount_ok && exec /usr/local/bin/gfiles || (echo 'Storage not mounted — refusing to start'; exit 1)"]
-    user: "${PUID}:${PGID}"
+    user: "${PUID:-0}:${PGID:-0}"
     ports:
-      - "${GFILES_PORT}:13000"
+      - "${GFILES_PORT:-13000}:13000"
     volumes:
-      - ${GFILES_DATA_DIR}:/data
+      - ${GFILES_DATA_DIR:-/mnt/nas}:/data
     environment:
-      GFILES_USER: ${GFILES_USER}
-      GFILES_PASSWORD: ${GFILES_PASSWORD}
-      GFILES_SECRET: ${GFILES_SECRET}
-      GFILES_READONLY: ${GFILES_READONLY}
-      GFILES_TRASH_TTL: ${GFILES_TRASH_TTL}
-      GFILES_NAME: ${GFILES_NAME}
-      GFILES_INDEX_INTERVAL: ${GFILES_INDEX_INTERVAL}
-      TZ: ${TZ}
+      GFILES_USER: ${GFILES_USER:-admin}
+      GFILES_PASSWORD: ${GFILES_PASSWORD:?GFILES_PASSWORD is not set, see .env.example}
+      GFILES_SECRET: ${GFILES_SECRET:-}
+      GFILES_READONLY: ${GFILES_READONLY:-false}
+      GFILES_TRASH_TTL: ${GFILES_TRASH_TTL:-720h}
+      GFILES_NAME: ${GFILES_NAME:-nas}
+      GFILES_INDEX_INTERVAL: ${GFILES_INDEX_INTERVAL:-24h}
+      TZ: ${TZ:-Europe/Moscow}
