@@ -1,4 +1,12 @@
-# GFiles
+<p align="center">
+  <img src="web/favicon.svg" width="96" height="96" alt="GFiles logo">
+</p>
+
+<h1 align="center">GFiles</h1>
+
+<p align="center">
+  <img src="docs/screenshot.webp" alt="GFiles screenshot" width="900">
+</p>
 
 Веб-интерфейс для просмотра, редактирования и управления файлами в папке на сервере.
 Вдохновлён [gtsteffaniak/filebrowser](https://github.com/gtsteffaniak/filebrowser), интерфейс сделан в стиле Google Drive.
@@ -56,8 +64,8 @@ GFILES_ROOT=./data GFILES_PASSWORD=secret go run .
 - [docker-compose.yml](docker-compose.yml) — сервис, все параметры берутся из переменных;
 - [.env](.env) — значения этих переменных: папка с файлами (`/mnt/nas` на the Docker host), логин, пароль, порт `13000`.
 
-Пайплайн [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) запускается на каждый push в `main`
-(или вручную: Actions → build-and-deploy → Run workflow). Раннер Forgejo работает на the Docker host
+Пайплайн [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) запускается только вручную:
+Actions → build-and-deploy → Run workflow (push в `main` деплой не запускает). Раннер Forgejo работает на the Docker host
 с Docker-сокетом этой машины, поэтому задача просто делает там `docker compose up -d --build`
 и ждёт, пока контейнер станет healthy. Реестр, SSH и секреты не используются.
 

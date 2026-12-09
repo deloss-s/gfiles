@@ -5,9 +5,8 @@
 # SSH, no repository secrets. Everything (compose file, .env) comes from the repo.
 name: build-and-deploy
 
+# Manual only: Actions → build-and-deploy → Run workflow.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 jobs:
