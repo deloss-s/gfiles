@@ -235,10 +235,11 @@ svg.i.xs { width: 16px; height: 16px; }
 .summary { padding: 12px 16px; color: var(--text-3); font-size: 12.5px; }
 
 /* ---------- grid ---------- */
-.content { --row-h: 48px; --folder-h: 60px; --tile-min: 230px; --gap: 12px; }
-.content[data-density="1"] { --row-h: 36px; --folder-h: 46px; --tile-min: 180px; --gap: 8px; }
-.content[data-density="3"] { --row-h: 58px; --folder-h: 70px; --tile-min: 280px; --gap: 14px; }
-.content[data-density="4"] { --row-h: 68px; --folder-h: 80px; --tile-min: 340px; --gap: 16px; }
+/* Size slider: list rows go from compact (1) to roomy (4); grid tiles start at the former step 2. */
+.content { --row-h: 48px; --folder-h: 68px; --tile-min: 270px; --gap: 14px; }
+.content[data-density="1"] { --row-h: 36px; --folder-h: 60px; --tile-min: 230px; --gap: 12px; }
+.content[data-density="3"] { --row-h: 58px; --folder-h: 78px; --tile-min: 320px; --gap: 16px; }
+.content[data-density="4"] { --row-h: 68px; --folder-h: 88px; --tile-min: 390px; --gap: 18px; }
 .folders, .files { display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--tile-min), 1fr)); gap: var(--gap); }
 .folder {
   height: var(--folder-h); border-radius: 16px; background: var(--surface-2); display: flex; align-items: center; gap: 14px;
@@ -577,3 +578,23 @@ td.perm .tag { margin-left: 0; }
   .share-qr { flex-direction: column; align-items: flex-start; }
   .share-opts label { grid-template-columns: 1fr; gap: 6px; }
 }
+
+/* ---------- multiple select ---------- */
+.ck { display: none; width: 20px; height: 20px; border-radius: 6px; border: 2px solid var(--outline); flex: none; place-items: center; color: transparent; transition: background .12s, border-color .12s; }
+.ck svg { width: 14px; height: 14px; }
+.content.multi .ck { display: grid; }
+.content.multi .item.selected .ck { background: var(--primary); border-color: var(--primary); color: var(--on-primary); }
+.content.multi .item { cursor: pointer; }
+.selbar .btn.text { height: 32px; padding: 0 10px; }
+
+/* ---------- settings ---------- */
+.dialog.settings { max-width: 460px; }
+.settings .set-title { font-weight: 600; margin: 4px 0 10px; }
+.radio-card { display: flex; gap: 14px; align-items: flex-start; padding: 14px 16px; border: 1px solid var(--outline-variant); border-radius: 16px; margin-bottom: 8px; cursor: pointer; transition: background .15s, border-color .15s; }
+.radio-card:hover { background: var(--hover); }
+.radio-card input { position: absolute; opacity: 0; pointer-events: none; }
+.radio-card .rc-dot { width: 20px; height: 20px; border-radius: 50%; border: 2px solid var(--outline); flex: none; margin-top: 1px; transition: border .12s; }
+.radio-card:has(input:checked) { border-color: var(--primary); background: color-mix(in srgb, var(--primary) 8%, transparent); }
+.radio-card:has(input:checked) .rc-dot { border: 6px solid var(--primary); }
+.radio-card .rc-text { display: flex; flex-direction: column; gap: 4px; }
+.radio-card small { color: var(--text-2); line-height: 1.4; }

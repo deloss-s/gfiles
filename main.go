@@ -29,6 +29,9 @@ type Config struct {
 	Name string
 	// How often to fully rescan the tree (0 = only at startup).
 	IndexInterval time.Duration
+	// Base URL used in share links, e.g. https://files.example.com
+	// (empty = the address the browser is using).
+	PublicURL string
 }
 
 func env(key, def string) string {
@@ -56,6 +59,7 @@ func loadConfig() *Config {
 		ReadOnly: envBool("GFILES_READONLY"),
 		TrashTTL: 30 * 24 * time.Hour,
 		Name:     os.Getenv("GFILES_NAME"),
+		PublicURL: strings.TrimRight(strings.TrimSpace(os.Getenv("GFILES_PUBLIC_URL")), "/"),
 
 		IndexInterval: 24 * time.Hour,
 	}
