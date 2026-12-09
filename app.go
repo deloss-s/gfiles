@@ -28,8 +28,10 @@ type App struct {
 	trashDir string
 	thumbDir string
 
-	starsMu sync.Mutex
-	stars   map[string]bool
+	idx *Index
+
+	pinsMu sync.Mutex
+	pins   []string
 }
 
 type Item struct {
@@ -38,7 +40,7 @@ type Item struct {
 	IsDir   bool      `json:"isDir"`
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
-	Starred bool      `json:"starred,omitempty"`
+	Pinned  bool      `json:"pinned,omitempty"`
 }
 
 func NewApp(cfg *Config) (*App, error) {
@@ -52,7 +54,8 @@ func NewApp(cfg *Config) (*App, error) {
 			}
 		}
 	}
-	a.loadStars()
+	a.loadPins()
+	a.idx = NewIndex(cfg.Root, cfg.IndexInterval)
 	return a, nil
 }
 
@@ -69,7 +72,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/zip", a.requireAuth(a.handleZip))
 	mux.HandleFunc("GET /api/search", a.requireAuth(a.handleSearch))
 	mux.HandleFunc("GET /api/recent", a.requireAuth(a.handleRecent))
-	mux.HandleFunc("GET /api/starred", a.requireAuth(a.handleStarred))
+	mux.HandleFunc("GET /api/pins", a.requireAuth(a.handlePins))
 	mux.HandleFunc("GET /api/trash", a.requireAuth(a.handleTrashList))
 
 	mux.HandleFunc("POST /api/mkdir", a.requireWrite(a.handleMkdir))
@@ -79,7 +82,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/rename", a.requireWrite(a.handleRename))
 	mux.HandleFunc("POST /api/move", a.requireWrite(a.handleMove))
 	mux.HandleFunc("POST /api/delete", a.requireWrite(a.handleDelete))
-	mux.HandleFunc("POST /api/star", a.requireWrite(a.handleStar))
+	mux.HandleFunc("POST /api/pin", a.requireWrite(a.handlePin))
+	mux.HandleFunc("POST /api/pins/order", a.requireWrite(a.handlePinsOrder))
 	mux.HandleFunc("POST /api/trash/restore", a.requireWrite(a.handleTrashRestore))
 	mux.HandleFunc("POST /api/trash/delete", a.requireWrite(a.handleTrashDelete))
 	mux.HandleFunc("POST /api/trash/empty", a.requireWrite(a.handleTrashEmpty))
@@ -178,9 +182,12 @@ func (a *App) itemFromInfo(abs string, fi fs.FileInfo) Item {
 		}
 	}
 	if it.IsDir {
-		it.Size = 0
+		it.Size = -1 // unknown until the index is ready
+		if size, _, _, ok := a.idx.DirStats(rel); ok {
+			it.Size = size
+		}
+		it.Pinned = a.isPinned(rel)
 	}
-	it.Starred = a.isStarred(rel)
 	return it
 }
 

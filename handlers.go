@@ -24,7 +24,10 @@ const uploadTmpPrefix = ".~gfiles-"
 
 func (a *App) handleUsage(w http.ResponseWriter, r *http.Request) {
 	total, free, ok := diskUsage(a.cfg.Root)
-	writeJSON(w, map[string]any{"total": total, "free": free, "used": total - free, "ok": ok})
+	writeJSON(w, map[string]any{
+		"name": a.cfg.Name, "total": total, "free": free, "used": total - free, "ok": ok,
+		"index": a.idx.Status(),
+	})
 }
 
 func (a *App) handleList(w http.ResponseWriter, r *http.Request) {
@@ -61,6 +64,7 @@ func (a *App) handleList(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, a.itemFromInfo(filepath.Join(abs, e.Name()), fi))
 	}
+	a.idx.SyncChildren(rel, entries)
 	writeJSON(w, map[string]any{"path": rel, "items": items})
 }
 
@@ -78,6 +82,11 @@ func (a *App) handleInfo(w http.ResponseWriter, r *http.Request) {
 	it := a.itemFromInfo(abs, fi)
 	res := map[string]any{"item": it, "mode": fi.Mode().String()}
 	if it.IsDir {
+		if size, files, dirs, ok := a.idx.DirStats(it.Path); ok {
+			res["files"], res["dirs"], res["totalSize"], res["partial"] = files, dirs, size, false
+			writeJSON(w, res)
+			return
+		}
 		var files, dirs, size int64
 		deadline := time.Now().Add(5 * time.Second)
 		partial := false
@@ -262,35 +271,90 @@ func (a *App) walkFiles(abs string, maxEntries int, fn func(p string, d fs.DirEn
 	})
 }
 
+func (a *App) entryItem(e IndexEntry) Item {
+	it := Item{Name: e.Name, Path: e.Rel, IsDir: e.Dir, Size: e.Size, ModTime: time.Unix(e.Mod, 0)}
+	if e.Dir {
+		it.Pinned = a.isPinned(e.Rel)
+	}
+	return it
+}
+
+// handleSearch: q (words, any order, partial), type (comma list of
+// folder,image,video,audio,pdf,doc,sheet,slides,archive,code,other), ext,
+// in (folder), days (modified within), minSize/maxSize (bytes).
 func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
-	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
-	abs, _, err := a.resolve(r.URL.Query().Get("path"))
+	qv := r.URL.Query()
+	in := cleanRel(qv.Get("in"))
+	inAbs, _, err := a.resolve(in)
 	if err != nil {
 		fsError(w, err)
 		return
 	}
-	items := []Item{}
-	if q != "" {
-		terms := strings.Fields(q)
-		a.walkFiles(abs, 1_000_000, func(p string, d fs.DirEntry) bool {
-			name := strings.ToLower(d.Name())
-			for _, t := range terms {
-				if !strings.Contains(name, t) {
-					return true
-				}
-			}
-			if fi, err := d.Info(); err == nil {
-				items = append(items, a.itemFromInfo(p, fi))
-			}
-			return len(items) < 500
-		})
+	sq := SearchQuery{In: in, Limit: 300}
+	if l, err := strconv.Atoi(qv.Get("limit")); err == nil && l > 0 && l <= 2000 {
+		sq.Limit = l
 	}
-	writeJSON(w, map[string]any{"items": items})
+	sq.Terms = strings.Fields(lowerName(qv.Get("q")))
+	if t := strings.TrimSpace(qv.Get("type")); t != "" {
+		sq.Types = map[string]bool{}
+		for _, x := range strings.Split(t, ",") {
+			sq.Types[strings.TrimSpace(x)] = true
+		}
+	}
+	sq.Ext = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(qv.Get("ext"))), ".")
+	if d, err := strconv.Atoi(qv.Get("days")); err == nil && d > 0 {
+		sq.After = time.Now().Add(-time.Duration(d) * 24 * time.Hour).Unix()
+	}
+	sq.MinSize, _ = strconv.ParseInt(qv.Get("minSize"), 10, 64)
+	sq.MaxSize, _ = strconv.ParseInt(qv.Get("maxSize"), 10, 64)
+
+	items := []Item{}
+	if len(sq.Terms) == 0 && sq.Types == nil && sq.Ext == "" && sq.After == 0 && sq.MinSize == 0 && sq.MaxSize == 0 {
+		writeJSON(w, map[string]any{"items": items, "total": 0, "indexed": a.idx.Ready()})
+		return
+	}
+	if a.idx.Ready() {
+		found, total := a.idx.Search(sq)
+		for _, e := range found {
+			items = append(items, a.entryItem(e))
+		}
+		writeJSON(w, map[string]any{"items": items, "total": total, "indexed": true})
+		return
+	}
+	// Index still building: slow walk with the same filters.
+	total := 0
+	a.walkFiles(inAbs, 2_000_000, func(p string, d fs.DirEntry) bool {
+		fi, err := d.Info()
+		if err != nil {
+			return true
+		}
+		n := &node{name: d.Name(), lower: lowerName(d.Name()), size: fi.Size(), mod: fi.ModTime().Unix()}
+		if d.IsDir() {
+			n.kids = map[string]*node{}
+			n.size = 0
+		}
+		if matches(n, &sq) {
+			total++
+			items = append(items, a.itemFromInfo(p, fi))
+		}
+		return len(items) < sq.Limit
+	})
+	writeJSON(w, map[string]any{"items": items, "total": total, "indexed": false})
 }
 
 func (a *App) handleRecent(w http.ResponseWriter, r *http.Request) {
 	const keep = 80
 	var items []Item
+	if a.idx.Ready() {
+		for _, e := range a.idx.Recent(keep) {
+			items = append(items, a.entryItem(e))
+		}
+		if items == nil {
+			items = []Item{}
+		}
+		writeJSON(w, map[string]any{"items": items})
+		return
+	}
 	a.walkFiles(a.cfg.Root, 1_000_000, func(p string, d fs.DirEntry) bool {
 		if d.IsDir() {
 			return true
@@ -309,9 +373,6 @@ func (a *App) handleRecent(w http.ResponseWriter, r *http.Request) {
 	sort.Slice(items, func(i, j int) bool { return items[i].ModTime.After(items[j].ModTime) })
 	if len(items) > keep {
 		items = items[:keep]
-	}
-	for i := range items {
-		items[i].Starred = a.isStarred(items[i].Path)
 	}
 	if items == nil {
 		items = []Item{}
@@ -341,6 +402,7 @@ func (a *App) handleMkdir(w http.ResponseWriter, r *http.Request) {
 		fsError(w, err)
 		return
 	}
+	a.idx.Refresh(a.relOf(abs))
 	fi, _ := os.Stat(abs)
 	writeJSON(w, a.itemFromInfo(abs, fi))
 }
@@ -367,6 +429,7 @@ func (a *App) handleNewFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	f.Close()
+	a.idx.Refresh(a.relOf(abs))
 	fi, _ := os.Stat(abs)
 	writeJSON(w, a.itemFromInfo(abs, fi))
 }
@@ -417,6 +480,7 @@ func (a *App) handleSave(w http.ResponseWriter, r *http.Request) {
 		fsError(w, err)
 		return
 	}
+	a.idx.Refresh(a.relOf(abs))
 	fi, _ := os.Stat(abs)
 	writeJSON(w, a.itemFromInfo(abs, fi))
 }
@@ -458,6 +522,7 @@ func (a *App) handleUpload(w http.ResponseWriter, r *http.Request) {
 		t := time.UnixMilli(ms)
 		_ = os.Chtimes(abs, t, t)
 	}
+	a.idx.Refresh(a.relOf(abs))
 	fi, _ := os.Stat(abs)
 	writeJSON(w, a.itemFromInfo(abs, fi))
 }
@@ -491,7 +556,8 @@ func (a *App) handleRename(w http.ResponseWriter, r *http.Request) {
 		fsError(w, err)
 		return
 	}
-	a.moveStars(rel, newRel)
+	a.movePins(rel, newRel)
+	a.idx.Move(rel, newRel)
 	fi, _ := os.Lstat(newAbs)
 	writeJSON(w, a.itemFromInfo(newAbs, fi))
 }
@@ -534,10 +600,15 @@ func (a *App) handleMove(w http.ResponseWriter, r *http.Request) {
 		target = uniquePath(target)
 		if req.Copy {
 			err = copyTree(abs, target)
+			a.idx.Refresh(a.relOf(target))
 		} else {
 			err = moveTree(abs, target)
 			if err == nil {
-				a.moveStars(rel, a.relOf(target))
+				a.movePins(rel, a.relOf(target))
+				a.idx.Move(rel, a.relOf(target))
+			} else {
+				a.idx.Refresh(rel)
+				a.idx.Refresh(a.relOf(target))
 			}
 		}
 		if err != nil {
@@ -640,7 +711,8 @@ func (a *App) handleDelete(w http.ResponseWriter, r *http.Request) {
 			errs = append(errs, path.Base(rel)+": "+err.Error())
 			continue
 		}
-		a.dropStars(rel)
+		a.dropPins(rel)
+		a.idx.Refresh(rel)
 	}
 	writeJSON(w, map[string]any{"trashIds": ids, "errors": errs})
 }
