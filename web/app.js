@@ -113,8 +113,11 @@ const enc = encodeURIComponent;
 const joinPath = (dir, name) => (dir === '/' ? '' : dir) + '/' + name;
 const dirname = p => { const i = p.lastIndexOf('/'); return i <= 0 ? '/' : p.slice(0, i); };
 const basename = p => p.slice(p.lastIndexOf('/') + 1);
-const rawUrl = (p, extra = '') => `/api/raw?path=${enc(p)}${extra}`;
-const thumbUrl = it => `/api/thumb?path=${enc(it.path)}&v=${new Date(it.modTime).getTime()}`;
+// On a public share page every /api/... call goes to /api/s/<token>/... (paths are share-relative).
+const U = url => (S.share && url.startsWith('/api/') ? `/api/s/${S.share.token}/` + url.slice(5) : url);
+const rawUrl = (p, extra = '') => U(`/api/raw?path=${enc(p)}${extra}`);
+const thumbUrl = it => U(`/api/thumb?path=${enc(it.path)}&v=${new Date(it.modTime).getTime()}`);
+const rootName = () => (S.share ? S.share.name : 'My Drive');
 const isTouch = matchMedia('(pointer: coarse)').matches;
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -144,8 +147,8 @@ async function api(method, url, body) {
     if (typeof body === 'string' || body instanceof Blob) opts.body = body;
     else { opts.body = JSON.stringify(body); opts.headers['Content-Type'] = 'application/json'; }
   }
-  const res = await fetch(url, opts);
-  if (res.status === 401 && url !== '/api/login') { showLogin(); throw new Error('Sign-in required'); }
+  const res = await fetch(U(url), opts);
+  if (res.status === 401 && url !== '/api/login' && !S.share) { showLogin(); throw new Error('Sign-in required'); }
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(data.error || res.statusText);
   return data;
@@ -168,10 +171,14 @@ const S = {
   pins: [],
   usage: null,
   searchTotal: 0,
+  share: null, // set on public /s/<token> pages
+  pinsCollapsed: localStorage.getItem('gf.pinsCollapsed') === '1',
 };
 const VIEWS = {
   drive: { title: 'My Drive', icon: 'drive' },
   recent: { title: 'Recent', icon: 'recent' },
+  starred: { title: 'Starred', icon: 'pin' },
+  shares: { title: 'Share links', icon: 'link' },
   trash: { title: 'Trash', icon: 'trash' },
   search: { title: 'Search results', icon: 'search' },
 };
@@ -182,6 +189,8 @@ const typeLabel = k => TYPES[k].label + (k === 'doc' ? 's & text' : k === 'folde
 
 // ---------- boot ----------
 async function init() {
+  const m = location.pathname.match(/^\/s\/([A-Za-z0-9_-]+)\/?$/);
+  if (m) return initShare(m[1]);
   try {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
@@ -191,6 +200,24 @@ async function init() {
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
   }
+}
+
+async function initShare(token) {
+  try {
+    const r = await fetch(`/api/s/${token}/meta`);
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return showShareError(d.error || 'This link is not available');
+    S.share = { token, ...d };
+    Object.assign(S, { user: '', readOnly: d.readOnly, noAuth: true, layout: localStorage.getItem('gf.layout') || 'list' });
+    boot();
+  } catch (e) {
+    showShareError(e.message);
+  }
+}
+
+function showShareError(msg) {
+  document.title = 'Link unavailable – GFiles';
+  $('#app').innerHTML = `<div class="share-error"><img src="/favicon.svg" alt=""><h2>${esc(msg)}</h2><p>Ask the person who shared it for a new link.</p></div>`;
 }
 
 function showLogin() {
@@ -222,7 +249,43 @@ function showLogin() {
   };
 }
 
+const MAIN_HTML = () => `
+    <main class="main" id="main">
+      <div class="main-head"><div class="crumbs"></div>
+        <button class="icon-btn" data-a="refresh" title="Refresh">${icon('refresh', 'sm')}</button>
+        <label class="density" title="Row and tile size">${icon('density', 'xs')}<input type="range" min="1" max="4" step="1" value="${S.density}" aria-label="Row and tile size"></label>
+        <div class="view-toggle">
+          <button data-layout="list" title="List layout">${icon('list')}</button>
+          <button data-layout="grid" title="Grid layout">${icon('grid')}</button>
+        </div>
+        <button class="icon-btn" data-a="details" title="View details">${icon('info')}</button>
+      </div>
+      <div class="toolbar"></div>
+      <div class="with-details"><div class="content" tabindex="0"></div><aside class="details hidden"></aside></div>
+    </main>`;
+
+function bootShare() {
+  const sh = S.share;
+  $('#app').innerHTML = `
+  <div class="shell public">
+    <header class="topbar">
+      <a class="brand" href="#/drive"><img src="/favicon.svg" alt=""><b>GFiles</b></a>
+      <div class="share-title">${icon(sh.isDir ? 'folder' : 'blank', 'sm')}<span class="nm">${esc(sh.name)}</span>
+        <span class="share-badge">${S.readOnly ? `${icon('eye', 'xs')}View only` : `${icon('edit', 'xs')}Can edit`}</span></div>
+      <div class="spacer"></div>
+      <button class="btn tonal" data-a="download-all">${icon('download', 'sm')}<span>Download${sh.isDir ? ' all' : ''}</span></button>
+      ${!S.readOnly && sh.isDir ? `<button class="btn filled" data-a="new">${icon('add', 'sm')}<span>New</span></button>` : ''}
+    </header>
+    ${MAIN_HTML()}
+  </div>`;
+  document.body.classList.add('public-share');
+  bindShell();
+  window.onhashchange = route;
+  route();
+}
+
 function boot() {
+  if (S.share) return bootShare();
   $('#app').innerHTML = `
   <div class="shell">
     <header class="topbar">
@@ -244,29 +307,17 @@ function boot() {
       ${S.readOnly ? '' : `<button class="new-btn" data-a="new">${icon('add')}<span>New</span></button>`}
       <nav class="nav">
         <a href="#/drive" data-view="drive" data-drop="/">${icon('drive')}My Drive</a>
+        <a href="#/starred" data-view="starred" class="starred-link">${icon('pin')}<span class="grow">Starred</span>
+          <button class="icon-btn pins-toggle ${S.pinsCollapsed ? 'collapsed' : ''}" data-a="pins-toggle" title="Show or hide starred folders">${icon('dropdown', 'sm')}</button></a>
       </nav>
-      <div class="pins-section">
-        <div class="pins-head">${icon('pin', 'xs')}Starred folders</div>
-        <div class="pins"></div>
-      </div>
+      <div class="pins ${S.pinsCollapsed ? 'collapsed' : ''}"></div>
       <nav class="nav">
+        <a href="#/shares" data-view="shares">${icon('link')}Share links</a>
         <a href="#/trash" data-view="trash">${icon('trash')}Trash</a>
       </nav>
       <div class="storage"></div>
     </aside>
-    <main class="main" id="main">
-      <div class="main-head"><div class="crumbs"></div>
-        <button class="icon-btn" data-a="refresh" title="Refresh">${icon('refresh', 'sm')}</button>
-        <label class="density" title="Row and tile size">${icon('density', 'xs')}<input type="range" min="1" max="4" step="1" value="${S.density}" aria-label="Row and tile size"></label>
-        <div class="view-toggle">
-          <button data-layout="list" title="List layout">${icon('list')}</button>
-          <button data-layout="grid" title="Grid layout">${icon('grid')}</button>
-        </div>
-        <button class="icon-btn" data-a="details" title="View details">${icon('info')}</button>
-      </div>
-      <div class="toolbar"></div>
-      <div class="with-details"><div class="content" tabindex="0"></div><aside class="details hidden"></aside></div>
-    </main>
+    ${MAIN_HTML()}
     ${S.readOnly ? '' : `<button class="fab" data-a="new">${icon('add')}<span>New</span></button>`}
   </div>`;
   bindShell();
@@ -280,7 +331,8 @@ function boot() {
 // ---------- routing ----------
 function driveHash(p) { return '#/drive' + (p === '/' ? '' : p.split('/').map(enc).join('/')); }
 function parseHash() {
-  const h = location.hash || '#/drive';
+  let h = location.hash || '#/drive';
+  if (S.share && !h.startsWith('#/drive')) h = '#/drive';
   if (h.startsWith('#/drive')) {
     const rest = h.slice(7);
     let p = '/';
@@ -337,8 +389,8 @@ function route() {
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.view === r.view));
   const input = $('.search input');
   if (input && document.activeElement !== input) input.value = r.view === 'search' ? r.q : '';
-  $('.search .clear').classList.toggle('hidden', r.view !== 'search');
-  $('.sidebar').classList.remove('open');
+  $('.search .clear')?.classList.toggle('hidden', r.view !== 'search');
+  $('.sidebar')?.classList.remove('open');
   $('.backdrop')?.remove();
   renderPins();
   load(changed);
@@ -351,7 +403,13 @@ async function load(showSpinner = true) {
   if (showSpinner) { S.loading = true; S.items = []; render(); }
   try {
     let d;
-    if (r.view === 'drive') d = await api('GET', `/api/list?path=${enc(r.path)}`);
+    if (S.share && !S.share.isDir) d = { items: [(await api('GET', '/api/info?path=/')).item] };
+    else if (r.view === 'drive') d = await api('GET', `/api/list?path=${enc(r.path)}`);
+    else if (r.view === 'starred') d = await api('GET', '/api/pins');
+    else if (r.view === 'shares') {
+      const res = await api('GET', '/api/shares');
+      d = { items: res.shares.map(sh => ({ name: sh.name, path: sh.path, isDir: sh.isDir, size: sh.size, modTime: sh.created, share: sh })) };
+    }
     else if (r.view === 'recent') d = await api('GET', '/api/recent');
     else if (r.view === 'search') {
       d = hasSearch(r.s) ? await api('GET', searchApi(r.s)) : { items: [], total: 0 };
@@ -410,7 +468,7 @@ function renderHead() {
   let html = '';
   if (r.view === 'drive') {
     const parts = r.path === '/' ? [] : r.path.slice(1).split('/');
-    const crumbs = [{ name: 'My Drive', path: '/' }];
+    const crumbs = [{ name: rootName(), path: '/' }];
     parts.forEach((p, i) => crumbs.push({ name: p, path: '/' + parts.slice(0, i + 1).join('/') }));
     const shown = crumbs;
     html = shown.map((c, i) => {
@@ -424,8 +482,7 @@ function renderHead() {
   }
   el.classList.toggle('path', r.view === 'drive');
   el.innerHTML = html;
-  el.scrollLeft = el.scrollWidth;
-  document.title = (r.view === 'drive' ? (r.path === '/' ? 'My Drive' : basename(r.path)) : VIEWS[r.view].title) + ' – GFiles';
+  document.title = (r.view === 'drive' ? (r.path === '/' ? rootName() : basename(r.path)) : VIEWS[r.view].title) + ' – GFiles';
   $$('.view-toggle button').forEach(b => b.classList.toggle('on', b.dataset.layout === S.layout));
   $('[data-a="details"]').classList.toggle('active', S.details);
 }
@@ -436,6 +493,11 @@ function renderToolbar() {
   const el = $('.toolbar');
   const sel = selectedItems();
   const v = S.route.view;
+  if (v === 'shares') {
+    el.innerHTML = `<div class="banner">${icon('info', 'sm')}<span>Anyone with a link can open the item without signing in. Click a link to change access, expiry or get its QR code.</span></div>`;
+    return;
+  }
+  if (S.share && !S.share.isDir) { el.innerHTML = ''; return; }
   if (sel.length) {
     const ro = S.readOnly;
     let btns;
@@ -451,7 +513,8 @@ function renderToolbar() {
         ${ro ? '' : `<button class="icon-btn" data-sel="move" title="Move">${icon('move')}</button>
         <button class="icon-btn" data-sel="delete" title="Move to trash">${icon('trash')}</button>
         ${sel.length === 1 ? `<button class="icon-btn" data-sel="rename" title="Rename">${icon('edit')}</button>` : ''}
-        ${allDirs ? `<button class="icon-btn ${allPinned ? 'active' : ''}" data-sel="pin" title="${allPinned ? 'Remove from Starred folders' : 'Add to Starred folders'}">${icon('pin')}</button>` : ''}`}
+        ${allDirs && !S.share ? `<button class="icon-btn ${allPinned ? 'active' : ''}" data-sel="pin" title="${allPinned ? 'Unstar' : 'Star'}">${icon('pin')}</button>` : ''}
+        ${sel.length === 1 && !S.share ? `<button class="icon-btn ${sel[0].shared ? 'active' : ''}" data-sel="share" title="${sel[0].shared ? 'Manage share link' : 'Create share link'}">${icon('link')}</button>` : ''}`}
         <button class="icon-btn" data-sel="more" title="More actions">${icon('more')}</button>`;
     }
     el.innerHTML = `<div class="selbar">
@@ -513,6 +576,8 @@ function renderEmpty() {
     drive: ['Drop files here', 'Or use the “New” button to upload files or create a folder'],
     recent: ['No recent files', 'Recently modified files will show up here'],
     trash: ['Trash is empty', 'Items moved to the trash will appear here'],
+    starred: ['No starred folders', 'Right-click a folder and choose “Star” to keep it at hand'],
+    shares: ['No share links', 'Right-click a file or folder and choose “Create share link” to share it with people who don’t have an account'],
     search: hasSearch(S.route.s) ? ['No results', 'Try other words or remove some filters'] : ['Search your files', 'Type part of a name. Use the filters, or tokens like type:video, ext:pdf, in:/folder'],
   };
   const [h, p] = S.filter ? ['No matching files', 'Clear the filter to see all items'] : map[v];
@@ -524,7 +589,31 @@ function renderContent() {
   if (S.loading) { el.innerHTML = '<div class="loading"><div class="spinner"></div></div>'; return; }
   if (S.error) { el.innerHTML = `<div class="empty">${EMPTY_ART}<h3>Couldn’t open this folder</h3><p>${esc(S.error)}</p></div>`; return; }
   if (!S.list.length) { el.innerHTML = renderEmpty(); return; }
-  el.innerHTML = S.layout === 'list' ? renderList() : renderGrid();
+  el.innerHTML = S.route.view === 'shares' ? renderShares() : S.layout === 'list' ? renderList() : renderGrid();
+}
+
+const dfExp = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+const shareUrl = sh => `${location.origin}/s/${sh.id}`;
+function expiryText(sh) {
+  if (!sh.expires) return 'Never';
+  return (sh.expired ? 'Expired ' : '') + dfExp.format(new Date(sh.expires * 1000));
+}
+
+function renderShares() {
+  const rows = S.list.map((it, i) => {
+    const sh = it.share, dir = dirname(sh.path);
+    const state = !sh.exists ? 'missing' : sh.expired ? 'expired' : '';
+    return `<tr class="share-row ${state}" data-share="${i}">
+      <td class="name-cell" title="${esc(sh.path)}"><div>${sh.exists ? typeIcon(it) : icon('blank', 'sm')}<span class="nm">${esc(sh.name)}</span>${!sh.exists ? '<span class="tag">Not found</span>' : ''}</div></td>
+      <td class="loc"><a href="${driveHash(dir)}" title="${esc(dir)}">${icon('folder', 'xs')}<span>${esc(dir === '/' ? 'My Drive' : basename(dir))}</span></a></td>
+      <td class="perm"><span class="tag ${sh.perm === 'edit' ? 'edit' : ''}">${sh.perm === 'edit' ? 'Can edit' : 'View only'}</span></td>
+      <td class="date">${esc(expiryText(sh))}</td>
+      <td class="act"><button class="icon-btn" data-share-copy="${i}" title="Copy link">${icon('copy', 'sm')}</button><button class="icon-btn" data-share-del="${i}" title="Delete link">${icon('trash', 'sm')}</button></td></tr>`;
+  }).join('');
+  return `<div class="table-card"><table class="table shares-table"><thead><tr>
+    <th class="col-name"><span>Name</span></th><th class="col-loc"><span>Location</span></th><th class="col-perm"><span>Access</span></th>
+    <th class="col-date"><span>Expires</span></th><th class="col-actions2"></th></tr></thead><tbody>${rows}</tbody></table>
+    <div class="summary">${S.list.length} ${plural(S.list.length, 'link', 'links')}</div></div>`;
 }
 
 function sortLabel() {
@@ -553,7 +642,7 @@ function renderGrid() {
     html += folders.map(([it, i]) => `
       <div class="folder item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
         ${icon('folder')}<div class="fmeta"><span class="name">${esc(it.name)}</span><span class="sub">${sizeText(it)}</span></div>
-        ${it.pinned ? icon('pin', 'star-badge') : ''}
+        ${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}
         <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button>
       </div>`).join('');
     html += '</div>';
@@ -572,7 +661,7 @@ function renderGrid() {
       const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 10%, var(--surface-1))"`;
       return `
       <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>
+        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.shared ? icon('link', 'star-badge link-badge') : ''}
           <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></div>
         <div class="card-thumb"${tint}>${thumb}</div>
         <div class="meta"><span>${fmtDate(it.modTime)}</span><span>${fmtSize(it.size)}</span></div>
@@ -608,9 +697,10 @@ function renderList() {
     const dir = dirname(it.path);
     const loc = showLoc ? `<td class="loc"><a href="${driveHash(dir)}" title="${esc(dir)}">${icon('folder', 'xs')}<span>${esc(dir === '/' ? 'My Drive' : basename(dir))}</span></a></td>` : '';
     const t = typeOf(it);
-    const typeName = it.isDir ? 'Folder' : (extOf(it.name) ? extOf(it.name).toUpperCase() + ' ' : '') + (t === 'other' ? 'file' : TYPES[t].label.toLowerCase());
+    const ext = extOf(it.name), kind = t === 'other' ? 'file' : TYPES[t].label.toLowerCase();
+    const typeName = it.isDir ? 'Folder' : kind === ext ? ext.toUpperCase() : (ext ? ext.toUpperCase() + ' ' : '') + kind;
     return `<tr class="item${cls(it)}" data-i="${i}" ${drag}>
-      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}</div></td>
+      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}</div></td>
       ${loc}<td class="date">${fmtDate(it.modTime)}</td><td class="type">${esc(typeName)}</td><td class="size">${sizeText(it)}</td>
       <td class="act"><button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></td></tr>`;
   }).join('');
@@ -636,7 +726,7 @@ function renderDetails() {
   const seq = ++detailsSeq;
   let it = sel.length === 1 ? sel[0] : null;
   if (!it && S.route.view === 'drive' && !sel.length) {
-    it = { name: S.route.path === '/' ? 'My Drive' : basename(S.route.path), path: S.route.path, isDir: true, current: true };
+    it = { name: S.route.path === '/' ? rootName() : basename(S.route.path), path: S.route.path, isDir: true, current: true };
   }
   const head = name => `<div class="d-head"><span class="nm">${name}</span><button class="icon-btn" data-a="details">${icon('close')}</button></div>`;
   if (!it) {
@@ -682,6 +772,7 @@ const num = n => (n || 0).toLocaleString('en');
 let usageTimer, wasIndexing = false;
 async function loadUsage() {
   clearTimeout(usageTimer);
+  if (S.share) return;
   try {
     S.usage = await api('GET', '/api/usage');
     renderStorage();
@@ -728,7 +819,15 @@ function renderStorage() {
 }
 
 // ---------- starred (pinned) folders ----------
+function togglePins() {
+  S.pinsCollapsed = !S.pinsCollapsed;
+  localStorage.setItem('gf.pinsCollapsed', S.pinsCollapsed ? '1' : '0');
+  $('.pins').classList.toggle('collapsed', S.pinsCollapsed);
+  $('.pins-toggle').classList.toggle('collapsed', S.pinsCollapsed);
+}
+
 async function loadPins() {
+  if (S.share) return;
   try { S.pins = (await api('GET', '/api/pins')).pins || []; } catch { S.pins = []; }
   renderPins();
 }
@@ -736,16 +835,13 @@ async function loadPins() {
 function renderPins() {
   const el = $('.pins');
   if (!el) return;
-  if (!S.pins.length) {
-    el.innerHTML = `<div class="pins-empty">Right-click a folder and choose “Add to Starred folders”.</div>`;
-    return;
-  }
+  if (!S.pins.length) { el.innerHTML = ''; return; }
   const cur = S.route.view === 'drive' ? S.route.path : null;
   el.innerHTML = S.pins.map((p, i) => `
     <a class="pin ${p.path === cur ? 'active' : ''} ${p.exists ? '' : 'missing'}" href="${driveHash(p.path)}" data-pin="${i}" data-drop="${esc(p.path)}"
        draggable="${S.readOnly ? 'false' : 'true'}" title="${esc(p.path)}${p.exists ? '' : ' (not found)'}">
       ${icon('folder', 'sm')}<span class="nm">${esc(p.name)}</span>
-      ${S.readOnly ? '' : `<button class="icon-btn unpin" data-unpin="${i}" title="Remove from Starred folders">${icon('close', 'xs')}</button>`}
+      ${S.readOnly ? '' : `<button class="icon-btn unpin" data-unpin="${i}" title="Unstar">${icon('close', 'xs')}</button>`}
     </a>`).join('');
 }
 
@@ -756,7 +852,8 @@ async function pinPaths(paths, on) {
     await loadPins();
     renderContent();
     renderToolbar();
-    toast(on ? (paths.length === 1 ? `“${basename(paths[0])}” added to Starred folders` : `${paths.length} folders added to Starred folders`) : 'Removed from Starred folders');
+    if (S.route.view === 'starred') reload();
+    toast(on ? (paths.length === 1 ? `“${basename(paths[0])}” added to Starred` : `${paths.length} folders added to Starred`) : 'Removed from Starred');
   } catch (e) { toast(e.message); }
 }
 
@@ -776,7 +873,7 @@ function bindPins() {
     e.preventDefault();
     const p = S.pins[+a.dataset.pin];
     const items = [{ label: 'Open', icon: 'folder', fn: () => { location.hash = driveHash(p.path); } }];
-    if (!S.readOnly) items.push({ label: 'Remove from Starred folders', icon: 'close', fn: () => pinPaths([p.path], false) });
+    if (!S.readOnly) items.push({ label: 'Unstar', icon: 'pin', fn: () => pinPaths([p.path], false) });
     openMenu(items, { x: e.clientX, y: e.clientY });
   });
   let from = -1;
@@ -830,6 +927,8 @@ function bindShell() {
     const a = e.target.closest('[data-a]');
     if (!a) return;
     const act = a.dataset.a;
+    if (act === 'pins-toggle') { e.preventDefault(); e.stopPropagation(); togglePins(); return; }
+    if (act === 'download-all') { download(S.share.isDir ? [{ path: '/', isDir: true }] : S.items); return; }
     if (act === 'new') openNewMenu(a);
     else if (act === 'account') openAccountMenu(a);
     else if (act === 'refresh') { reload(); loadUsage(); }
@@ -870,6 +969,7 @@ function bindShell() {
   });
 
   // search box with live suggestions
+  if (S.share) { bindContent(); bindDnD(); bindKeys(); return; }
   const form = $('.search'), input = $('input', form);
   form.onsubmit = e => {
     e.preventDefault();
@@ -1047,6 +1147,14 @@ function bindContent() {
   const el = $('.content');
   el.addEventListener('click', e => {
     if (suppressClick) { suppressClick = false; return; }
+    if (S.route.view === 'shares') {
+      if (e.target.closest('.loc a')) return;
+      const c = e.target.closest('[data-share-copy]'), d = e.target.closest('[data-share-del]'), row = e.target.closest('.share-row');
+      if (c) copyText(shareUrl(S.list[+c.dataset.shareCopy].share));
+      else if (d) deleteShare(S.list[+d.dataset.shareDel].share);
+      else if (row) { const it = S.list[+row.dataset.share]; shareDialog(it, it.share); }
+      return;
+    }
     const th = e.target.closest('th[data-sort]');
     if (th) {
       const key = th.dataset.sort;
@@ -1174,22 +1282,20 @@ function openItemMenu(anchor) {
   } else {
     const dirs = sel.filter(i => i.isDir);
     const allPinned = dirs.length === sel.length && dirs.every(i => i.pinned);
+    const owner = !S.share;
     items = [];
-    if (one) items.push({ label: 'Open', icon: one.isDir ? 'folder' : 'eye', fn: () => openItem(one) });
-    if (one && !one.isDir) items.push({ label: 'Open in new tab', icon: 'openNew', fn: () => window.open(rawUrl(one.path), '_blank', 'noopener') });
-    if (one && !one.isDir && isTextual(one) && !ro) items.push({ label: 'Edit', icon: 'edit', fn: () => openViewer([one], 0, true) });
-    items.push('-', { label: 'Download', icon: 'download', fn: () => download(sel) });
-    if (!ro) {
-      if (one) items.push({ label: 'Rename', icon: 'edit', kbd: 'F2', fn: () => rename(one) });
-      items.push({ label: 'Make a copy', icon: 'copy', fn: () => duplicate(sel) });
+    if (one) {
+      items.push({ label: 'Information', icon: 'info', fn: () => { S.details = true; localStorage.setItem('gf.details', '1'); renderHead(); renderDetails(); } });
+      items.push({ label: 'Open', icon: one.isDir ? 'folder' : 'eye', fn: () => openItem(one) });
+      if (v !== 'drive' && owner) items.push({ label: 'Show location', icon: 'folder', fn: () => { location.hash = driveHash(dirname(one.path)); } });
       items.push('-');
-      items.push({ label: 'Move', icon: 'move', fn: () => moveDialog(sel, false) });
-      items.push({ label: 'Copy to…', icon: 'copy', fn: () => moveDialog(sel, true) });
-      if (dirs.length === sel.length) items.push({ label: allPinned ? 'Remove from Starred folders' : 'Add to Starred folders', icon: 'pin', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
     }
-    if (v !== 'drive' && one) items.push({ label: 'Show file location', icon: 'folder', fn: () => { location.hash = driveHash(dirname(one.path)); } });
-    items.push({ label: 'Copy path', icon: 'link', fn: () => copyText(sel.map(s => s.path).join('\n')) });
-    items.push({ label: 'File information', icon: 'info', fn: () => { S.details = true; localStorage.setItem('gf.details', '1'); renderHead(); renderDetails(); } });
+    if (one && !ro) items.push({ label: 'Rename', icon: 'edit', kbd: 'F2', fn: () => rename(one) });
+    items.push({ label: 'Download', icon: 'download', fn: () => download(sel) });
+    if (!ro) items.push({ label: 'Move', icon: 'move', fn: () => moveDialog(sel, false) });
+    if (owner && !ro && dirs.length === sel.length) items.push({ label: allPinned ? 'Unstar' : 'Star', icon: 'pin', kbd: 'S', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
+    if (owner && !ro && one) items.push({ label: one.shared ? 'Manage share link' : 'Create share link', icon: 'link', fn: () => shareDialog(one) });
+    if (owner) items.push({ label: 'Copy path', icon: 'copy', fn: () => copyText(sel.map(s => s.path).join('\n')) });
     if (!ro) items.push('-', { label: 'Move to trash', icon: 'trash', kbd: 'Delete', fn: () => trash(sel) });
   }
   if (items.length) openMenu(items, anchor);
@@ -1203,6 +1309,7 @@ function selectionAction(act, btn) {
     case 'move': moveDialog(sel, false); break;
     case 'delete': trash(sel); break;
     case 'rename': rename(sel[0]); break;
+    case 'share': shareDialog(sel[0]); break;
     case 'pin': pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned)); break;
     case 'more': openItemMenu(btn); break;
     case 'restore': restoreTrash(sel); break;
@@ -1219,7 +1326,7 @@ function bindKeys() {
     const mod = e.ctrlKey || e.metaKey;
     if ($('.menu')) { if (e.key === 'Escape') closeMenus(); return; }
     const sel = selectedItems();
-    if (e.key === '/') { e.preventDefault(); $('.search input').focus(); return; }
+    if (e.key === '/' && !S.share) { e.preventDefault(); $('.search input').focus(); return; }
     if (e.key === 'Escape') { if (S.selected.size) { S.selected.clear(); updateSelection(); } return; }
     if (mod && e.key.toLowerCase() === 'a') { e.preventDefault(); S.selected = new Set(S.list.map(itemKey)); updateSelection(); return; }
     if (e.key === 'Enter' && sel.length === 1) { openItem(sel[0]); return; }
@@ -1241,7 +1348,7 @@ function bindKeys() {
     if (mod && e.key.toLowerCase() === 'c' && sel.length) { setClipboard('copy', sel); return; }
     if (mod && e.key.toLowerCase() === 'x' && sel.length) { setClipboard('cut', sel); return; }
     if (mod && e.key.toLowerCase() === 'v' && S.clipboard && S.route.view === 'drive') { e.preventDefault(); paste(); return; }
-    if (e.key.toLowerCase() === 's' && !mod && sel.length && sel.every(i => i.isDir)) pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned));
+    if (e.key.toLowerCase() === 's' && !mod && !S.share && sel.length && sel.every(i => i.isDir)) pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned));
   });
 }
 
@@ -1313,7 +1420,7 @@ function bindDnD() {
   main.addEventListener('dragenter', e => {
     if (!isFiles(e) || S.readOnly || S.route.view !== 'drive') return;
     if (overlayDepth++ === 0) {
-      const name = S.route.path === '/' ? 'My Drive' : basename(S.route.path);
+      const name = S.route.path === '/' ? rootName() : basename(S.route.path);
       main.insertAdjacentHTML('beforeend', `<div class="drop-overlay"><div>${icon('upload')}Drop files to upload them to “${esc(name)}”</div></div>`);
     }
   });
@@ -1373,7 +1480,7 @@ function download(items) {
   if (items.length === 1 && !items[0].isDir) {
     triggerDownload(rawUrl(items[0].path, '&download=1'));
   } else {
-    triggerDownload('/api/zip?' + items.map(i => 'path=' + enc(i.path)).join('&'));
+    triggerDownload(U('/api/zip?' + items.map(i => 'path=' + enc(i.path)).join('&')));
     toast('Preparing download…');
   }
 }
@@ -1441,7 +1548,7 @@ async function trash(items) {
     if (res.errors?.length) { toast(res.errors.join('; ')); return; }
     const ids = res.trashIds;
     toast(items.length === 1 ? `“${items[0].name}” moved to trash` : `${objects(items.length)} moved to trash`, {
-      action: { label: 'Undo', fn: async () => { await api('POST', '/api/trash/restore', { ids }); reload(); toast('Action undone'); } },
+      action: S.share ? null : { label: 'Undo', fn: async () => { await api('POST', '/api/trash/restore', { ids }); reload(); toast('Action undone'); } },
     });
   } catch (e) { toast(e.message); }
 }
@@ -1488,7 +1595,7 @@ async function moveTo(paths, dest, copy) {
     await reload();
     if (!copy) loadPins();
     if (copy) loadUsage();
-    const destName = dest === '/' ? 'My Drive' : basename(dest);
+    const destName = dest === '/' ? rootName() : basename(dest);
     if (res.errors?.length) toast(res.errors.join('; '));
     else toast(`${objects(res.items.length)} ${copy ? 'copied' : 'moved'} to “${destName}”`, { action: { label: 'Open', fn: () => { location.hash = driveHash(dest); } } });
   } catch (e) { toast(e.message); }
@@ -1544,7 +1651,7 @@ const uploads = (() => {
     const xhr = new XMLHttpRequest();
     u.xhr = xhr;
     const q = `dir=${enc(u.dir)}&name=${enc(u.rel)}&mtime=${u.file.lastModified || 0}`;
-    xhr.open('POST', '/api/upload?' + q);
+    xhr.open('POST', U('/api/upload?' + q));
     xhr.setRequestHeader('X-Requested-With', 'gfiles');
     xhr.setRequestHeader('Content-Type', 'application/octet-stream');
     xhr.upload.onprogress = e => { u.loaded = e.loaded; drawSoon(); };
@@ -1729,7 +1836,7 @@ async function moveDialog(items, copy) {
     async function show(dir) {
       cur = dir; sel = null;
       const parts = dir === '/' ? [] : dir.slice(1).split('/');
-      $('.p-crumbs', d).innerHTML = [`<button data-go="/" class="${parts.length ? '' : 'last'}">My Drive</button>`,
+      $('.p-crumbs', d).innerHTML = [`<button data-go="/" class="${parts.length ? '' : 'last'}">${esc(rootName())}</button>`,
         ...parts.map((p, i) => icon('chevron') + `<button data-go="${esc('/' + parts.slice(0, i + 1).join('/'))}" class="${i === parts.length - 1 ? 'last' : ''}">${esc(p)}</button>`)].join('');
       const list = $('.p-list', d);
       list.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
@@ -1784,6 +1891,112 @@ function toast(msg, opts = {}) {
   if (opts.action) $('.btn', el).onclick = () => { el.remove(); opts.action.fn(); };
   $('.icon-btn', el).onclick = () => el.remove();
   toastTimer = setTimeout(() => el.remove(), opts.timeout || (opts.action ? 8000 : 4000));
+}
+
+// ---------- share links ----------
+const EXPIRY = [['0', 'Forever'], ['3600', '1 hour'], ['86400', '1 day'], ['604800', '7 days'], ['2592000', '30 days'], ['custom', 'Until a date…']];
+const pad2 = n => String(n).padStart(2, '0');
+const localInput = d => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}T${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+
+async function shareDialog(it, existing) {
+  let sh = existing || null;
+  if (!sh && it.shared) {
+    try { sh = (await api('GET', '/api/shares')).shares.find(x => x.path === it.path) || null; } catch { /* create a new one */ }
+  }
+  let changed = false;
+  await dialog('<div class="dialog share-dlg"></div>', (d, done) => {
+    const draw = () => {
+      const url = sh ? shareUrl(sh) : '';
+      d.innerHTML = `
+        <h2>${sh ? 'Share link' : 'Create share link'}</h2>
+        <div class="share-item">${typeIcon(it)}<span class="nm">${esc(it.name || sh?.name || '')}</span></div>
+        ${sh ? `<div class="share-link"><input class="field" readonly value="${esc(url)}"><button class="btn filled" data-copy>${icon('copy', 'sm')}Copy</button></div>
+          <div class="share-qr">${qrSvg(url)}<div class="qr-side"><p>Scan with a phone camera to open the link.</p>
+            <button class="btn outlined" data-qr>${icon('download', 'sm')}Download QR</button></div></div>` : `<p>People with the link can open this ${it.isDir ? 'folder' : 'file'} without an account.</p>`}
+        <div class="share-opts">
+          <label><span>Access</span><select class="field" name="perm">
+            <option value="view">Can view and download</option><option value="edit">Can view, download and edit</option></select></label>
+          <label><span>Works for</span><select class="field" name="exp">${EXPIRY.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+          <label class="until hidden"><span>Until</span><input class="field" type="datetime-local" name="until"></label>
+          ${sh?.expired ? `<p class="warn">${icon('info', 'xs')}This link has expired. Pick a new date to turn it back on.</p>` : ''}
+        </div>
+        <div class="actions">${sh ? `<button type="button" class="btn text danger" data-del>${icon('trash', 'sm')}Delete link</button>` : ''}<span class="grow"></span>
+          <button type="button" class="btn text" data-x>${sh ? 'Close' : 'Cancel'}</button>
+          <button type="button" class="btn filled" data-save>${sh ? 'Save' : 'Create link'}</button></div>`;
+      const perm = $('[name=perm]', d), exp = $('[name=exp]', d), until = $('[name=until]', d);
+      perm.value = sh?.perm || 'view';
+      if (sh?.expires) { exp.value = 'custom'; until.value = localInput(new Date(sh.expires * 1000)); }
+      else { exp.value = '0'; until.value = localInput(new Date(Date.now() + 7 * 86400e3)); }
+      const sync = () => $('.until', d).classList.toggle('hidden', exp.value !== 'custom');
+      exp.onchange = sync;
+      sync();
+    };
+    const expiresValue = () => {
+      const v = $('[name=exp]', d).value;
+      if (v === '0') return 0;
+      if (v === 'custom') {
+        const t = new Date($('[name=until]', d).value).getTime();
+        return Number.isFinite(t) ? Math.floor(t / 1000) : null;
+      }
+      return Math.floor(Date.now() / 1000) + +v;
+    };
+    d.addEventListener('click', async e => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.hasAttribute('data-x')) return done(null);
+      if (b.hasAttribute('data-copy')) return copyText(shareUrl(sh));
+      if (b.hasAttribute('data-qr')) return downloadQr(shareUrl(sh), it.name || sh.name);
+      if (b.hasAttribute('data-del')) {
+        await deleteShare(sh, true);
+        it.shared = false;
+        return done(null);
+      }
+      if (b.hasAttribute('data-save')) {
+        const expires = expiresValue();
+        if (expires === null) return toast('Pick a valid date');
+        if (expires && expires * 1000 < Date.now()) return toast('Pick a date in the future');
+        const perm = $('[name=perm]', d).value;
+        b.disabled = true;
+        try {
+          if (sh) { sh = await api('POST', '/api/shares/update', { id: sh.id, perm, expires }); toast('Link updated'); }
+          else { sh = await api('POST', '/api/shares', { path: it.path, perm, expires }); toast('Link created'); copyText(shareUrl(sh)); }
+          it.shared = true;
+          changed = true;
+          draw();
+        } catch (err) { toast(err.message); b.disabled = false; }
+      }
+    });
+    draw();
+  });
+  if (changed || S.route.view === 'shares') reload();
+  else renderContent();
+}
+
+async function deleteShare(sh, quiet) {
+  try {
+    await api('POST', '/api/shares/delete', { ids: [sh.id] });
+    toast('Link deleted — it no longer works');
+    if (!quiet || S.route.view !== 'drive') reload();
+  } catch (e) { toast(e.message); }
+}
+
+function downloadQr(url, name) {
+  const img = new Image();
+  img.onload = () => {
+    const c = document.createElement('canvas');
+    c.width = c.height = 1024;
+    const ctx = c.getContext('2d');
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(img, 0, 0, 1024, 1024);
+    c.toBlob(b => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(b);
+      a.download = `${name} – QR.png`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+  };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(url));
 }
 
 // ---------- viewer & editor ----------
