@@ -42,54 +42,21 @@
 GFILES_ROOT=./data GFILES_PASSWORD=secret go run .
 ```
 
-или через Docker:
-
-```bash
-cp .env.example .env   # отредактируйте
-docker compose up -d --build
-```
-
 Откройте http://localhost:13000
 
-## CI/CD (Forgejo Actions)
+## Деплой
 
-Пайплайн `.forgejo/workflows/deploy.yml` на каждый push в `main`:
+Всё берётся из репозитория, в Forgejo ничего настраивать не нужно.
 
-1. **build** — собирает Docker-образ и пушит его в реестр Forgejo:
-   `git.example.com/kamil/gfiles:<sha>` и `:latest`;
-2. **deploy** — по SSH на `docker-host` копирует `docker-compose.yml` на сервер, (опционально) пишет `.env`,
-   делает `docker compose pull && up -d` и проверяет, что сервис отвечает на порту 13000.
+- [docker-compose.yml](docker-compose.yml) — сервис, все параметры берутся из переменных;
+- [.env](.env) — значения этих переменных: папка с файлами (`/mnt/nas` на the Docker host), логин, пароль, порт `13000`.
 
-### Forgejo runner
+Пайплайн [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) запускается на каждый push в `main`
+(или вручную: Actions → build-and-deploy → Run workflow). Раннер Forgejo работает на the Docker host
+с Docker-сокетом этой машины, поэтому задача просто делает там `docker compose up -d --build`
+и ждёт, пока контейнер станет healthy. Реестр, SSH и секреты не используются.
 
-Нужен runner с меткой `docker`, которому разрешено монтировать Docker-сокет хоста в контейнеры задач.
-В `config.yml` раннера:
+Как и filebrowser-quantum, контейнер не стартует, если в папке с файлами нет `.mount_ok`
+(защита от записи в пустую точку монтирования).
 
-```yaml
-container:
-  valid_volumes:
-    - /var/run/docker.sock
-```
-
-### Секреты и переменные репозитория
-
-Настройки репозитория → Actions → Secrets / Variables.
-
-| Имя | Тип | Обязательно | Описание |
-|---|---|---|---|
-| `REGISTRY_TOKEN` | secret | да | Токен доступа Forgejo с правом `write:package` |
-| `REGISTRY_USER` | secret | нет | Пользователь реестра (по умолчанию — автор push) |
-| `DEPLOY_USER` | secret или variable | да | SSH-пользователь на docker-host (в группе `docker`) |
-| `DEPLOY_SSH_KEY` | secret | да | Приватный SSH-ключ |
-| `DEPLOY_KNOWN_HOSTS` | secret | нет | Строка known_hosts; если нет — `ssh-keyscan` |
-| `GFILES_PASSWORD` | secret | нет* | Пароль входа; если задан, CI перезаписывает `.env` на сервере |
-| `GFILES_SECRET` | secret | нет | Ключ подписи сессий (`openssl rand -hex 32`) |
-| `DEPLOY_HOST` | variable | нет | Сервер для деплоя (`docker-host`) |
-| `DEPLOY_PATH` | variable | нет | Каталог с compose на сервере (`/opt/gfiles`) |
-| `DEPLOY_PORT` | variable | нет | SSH-порт (`22`) |
-| `GFILES_DATA_DIR` | variable | нет | Папка с файлами на сервере (`/srv/files`) |
-| `GFILES_USER` | variable | нет | Логин (`admin`) |
-| `PUID` / `PGID` | variable | нет | Владелец файлов на сервере (`1000`) |
-
-\* Если `GFILES_PASSWORD` не задан в секретах, на сервере должен заранее лежать `$DEPLOY_PATH/.env`
-(см. `.env.example`).
+Снаружи сервис доступен через nginx на the proxy host: https://files.example.com
