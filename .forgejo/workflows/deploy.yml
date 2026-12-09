@@ -1,3 +1,8 @@
+# Build and deploy gfiles on the Docker host.
+#
+# The Forgejo runner lives on the Docker host and mounts the host's Docker socket, so this job
+# builds the image and (re)creates the container right there: no registry, no
+# SSH, no repository secrets. Everything (compose file, .env) comes from the repo.
 name: build-and-deploy
 
 on:
@@ -5,140 +10,39 @@ on:
     branches: [main]
   workflow_dispatch:
 
-env:
-  # Public Forgejo host. Inside the runner GITHUB_SERVER_URL is the internal
-  # address (http://forgejo:3000) which the Docker daemon can't resolve.
-  REGISTRY_HOST: ${{ vars.REGISTRY_HOST || 'git.example.com' }}
-
-# Runner requirements: a Forgejo runner with the `docker` label that mounts the
-# host Docker socket into job containers (see README → «Forgejo runner»).
-
 jobs:
-  build:
+  deploy:
     runs-on: docker
     container:
-      image: catthehacker/ubuntu:act-22.04
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
       volumes:
         - /var/run/docker.sock:/var/run/docker.sock
     steps:
-      - uses: actions/checkout@v4
-
-      - name: Image name
-        run: |
-          host="$REGISTRY_HOST"
-          repo="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          echo "REGISTRY=$host" >> "$GITHUB_ENV"
-          echo "IMAGE=$host/$repo" >> "$GITHUB_ENV"
-          echo "TAG=${GITHUB_SHA::12}" >> "$GITHUB_ENV"
-
-      - name: Registry login
+      # Clone from our own Forgejo instead of actions/checkout, which the runner
+      # would download from data.forgejo.org.
+      - name: Checkout
         env:
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER || github.actor }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-
-      - name: Build
+          TOKEN: ${{ github.token }}
         run: |
-          docker build --pull \
-            --label org.opencontainers.image.revision="$GITHUB_SHA" \
-            --label org.opencontainers.image.source="https://$REGISTRY/$GITHUB_REPOSITORY" \
-            -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          git init -q .
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
 
-      - name: Push
+      - name: Build and start
         run: |
-          docker push "$IMAGE:$TAG"
-          docker push "$IMAGE:latest"
-
-  deploy:
-    needs: build
-    runs-on: docker
-    container:
-      image: catthehacker/ubuntu:act-22.04
-    steps:
-      - uses: actions/checkout@v4
-
-      - name: Check deploy settings
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-        run: |
-          missing=""
-          [ -n "$DEPLOY_USER" ] || missing="$missing DEPLOY_USER"
-          [ -n "$SSH_KEY" ] || missing="$missing DEPLOY_SSH_KEY"
-          [ -n "$REGISTRY_TOKEN" ] || missing="$missing REGISTRY_TOKEN"
-          if [ -n "$missing" ]; then
-            echo "::error::Not set in repo Settings → Actions → Secrets:$missing"
-            exit 1
-          fi
-
-      - name: Prepare SSH
-        env:
-          SSH_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'docker-host' }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-        run: |
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$SSH_KEY" > ~/.ssh/id_deploy
-          chmod 600 ~/.ssh/id_deploy
-          if [ -n "$KNOWN_HOSTS" ]; then
-            printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            ssh-keyscan -p "$DEPLOY_PORT" "$DEPLOY_HOST" > ~/.ssh/known_hosts
-          fi
-
-      - name: Deploy
-        env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'docker-host' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
-          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/gfiles' }}
-          REGISTRY_USER: ${{ secrets.REGISTRY_USER || github.actor }}
-          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
-          # Optional: if set, CI (re)writes .env on the server. Otherwise the
-          # existing $DEPLOY_PATH/.env is used as is.
-          GFILES_PASSWORD: ${{ secrets.GFILES_PASSWORD }}
-          GFILES_SECRET: ${{ secrets.GFILES_SECRET }}
-          GFILES_USER: ${{ vars.GFILES_USER || 'admin' }}
-          GFILES_DATA_DIR: ${{ vars.GFILES_DATA_DIR || '/srv/files' }}
-          PUID: ${{ vars.PUID || '1000' }}
-          PGID: ${{ vars.PGID || '1000' }}
-        run: |
-          host="$REGISTRY_HOST"
-          repo="$(echo "$GITHUB_REPOSITORY" | tr '[:upper:]' '[:lower:]')"
-          IMAGE="$host/$repo:${GITHUB_SHA::12}"
-          SSH="ssh -i $HOME/.ssh/id_deploy -p $DEPLOY_PORT -o BatchMode=yes $DEPLOY_USER@$DEPLOY_HOST"
-
-          $SSH "mkdir -p '$DEPLOY_PATH'"
-          scp -i ~/.ssh/id_deploy -P "$DEPLOY_PORT" -o BatchMode=yes docker-compose.yml "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/docker-compose.yml"
-
-          if [ -n "$GFILES_PASSWORD" ]; then
-            {
-              echo "GFILES_DATA_DIR=$GFILES_DATA_DIR"
-              echo "PUID=$PUID"
-              echo "PGID=$PGID"
-              echo "GFILES_PORT=13000"
-              echo "GFILES_USER=$GFILES_USER"
-              echo "GFILES_PASSWORD=$GFILES_PASSWORD"
-              echo "GFILES_SECRET=$GFILES_SECRET"
-            } | $SSH "umask 077 && cat > '$DEPLOY_PATH/.env'"
-          fi
-
-          echo "$REGISTRY_TOKEN" | $SSH "docker login '$host' -u '$REGISTRY_USER' --password-stdin"
-          $SSH "cd '$DEPLOY_PATH' && export GFILES_IMAGE='$IMAGE' && docker compose pull gfiles && docker compose up -d --no-build --remove-orphans && docker image prune -f"
+          docker compose version
+          docker compose up -d --build --remove-orphans
+          docker image prune -f
 
       - name: Health check
-        env:
-          DEPLOY_HOST: ${{ vars.DEPLOY_HOST || 'docker-host' }}
-          DEPLOY_USER: ${{ secrets.DEPLOY_USER || vars.DEPLOY_USER }}
-          DEPLOY_PORT: ${{ vars.DEPLOY_PORT || '22' }}
         run: |
-          SSH="ssh -i $HOME/.ssh/id_deploy -p $DEPLOY_PORT -o BatchMode=yes $DEPLOY_USER@$DEPLOY_HOST"
-          for i in $(seq 1 20); do
-            if $SSH "curl -fsS -o /dev/null http://127.0.0.1:13000/ || wget -q -O /dev/null http://127.0.0.1:13000/"; then
-              echo "gfiles is up"; exit 0
-            fi
+          for i in $(seq 1 30); do
+            status="$(docker inspect gfiles 2>/dev/null | jq -r '.[0].State.Health.Status // .[0].State.Status' || true)"
+            echo "gfiles: $status"
+            [ "$status" = "healthy" ] && exit 0
             sleep 3
           done
-          echo "gfiles did not become healthy"; $SSH "docker logs --tail 50 gfiles"; exit 1
+          echo "::error::gfiles did not become healthy"
+          docker logs --tail 50 gfiles
+          exit 1
