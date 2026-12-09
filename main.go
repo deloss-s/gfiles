@@ -25,6 +25,10 @@ type Config struct {
 	NoAuth   bool
 	ReadOnly bool
 	TrashTTL time.Duration
+	// Name shown for the storage in the sidebar.
+	Name string
+	// How often to fully rescan the tree (0 = only at startup).
+	IndexInterval time.Duration
 }
 
 func env(key, def string) string {
@@ -51,6 +55,12 @@ func loadConfig() *Config {
 		NoAuth:   envBool("GFILES_NOAUTH"),
 		ReadOnly: envBool("GFILES_READONLY"),
 		TrashTTL: 30 * 24 * time.Hour,
+		Name:     os.Getenv("GFILES_NAME"),
+
+		IndexInterval: time.Hour,
+	}
+	if d, err := time.ParseDuration(os.Getenv("GFILES_INDEX_INTERVAL")); err == nil {
+		c.IndexInterval = d
 	}
 	if d, err := time.ParseDuration(os.Getenv("GFILES_TRASH_TTL")); err == nil {
 		c.TrashTTL = d
@@ -63,6 +73,9 @@ func loadConfig() *Config {
 		abs = real
 	}
 	c.Root = abs
+	if c.Name == "" {
+		c.Name = filepath.Base(c.Root)
+	}
 	if st, err := os.Stat(c.Root); err != nil || !st.IsDir() {
 		log.Fatalf("GFILES_ROOT %q is not a directory", c.Root)
 	}
@@ -93,6 +106,7 @@ func main() {
 		log.Fatal(err)
 	}
 	go app.trashJanitor()
+	go app.idx.Run()
 
 	static, _ := fs.Sub(webFS, "web")
 	mux := http.NewServeMux()

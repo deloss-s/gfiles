@@ -21,6 +21,9 @@ const ICONS = {
   drive: 'M20 13H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1v-6c0-.55-.45-1-1-1zM7 19c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zM20 3H4c-.55 0-1 .45-1 1v6c0 .55.45 1 1 1h16c.55 0 1-.45 1-1V4c0-.55-.45-1-1-1zM7 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2z',
   recent: 'M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zM12 20c-4.42 0-8-3.58-8-8s3.58-8 8-8 8 3.58 8 8-3.58 8-8 8zm.5-13H11v6l5.25 3.15.75-1.23-4.5-2.67z',
   star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  pin: 'M16 9V4h1c.55 0 1-.45 1-1s-.45-1-1-1H7c-.55 0-1 .45-1 1s.45 1 1 1h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3z',
+  tune: 'M3 17v2h6v-2H3zM3 5v2h10V5H3zm10 16v-2h8v-2h-8v-2h-2v6h2zM7 9v2H3v2h4v2h2V9H7zm14 4v-2H11v2h10zm-6-4h2V7h4V5h-4V3h-2v6z',
+  history: 'M13 3c-4.97 0-9 4.03-9 9H1l3.89 3.89.07.14L9 12H6c0-3.87 3.13-7 7-7s7 3.13 7 7-3.13 7-7 7c-1.93 0-3.68-.79-4.94-2.06l-1.42 1.42C8.27 19.99 10.51 21 13 21c4.97 0 9-4.03 9-9s-4.03-9-9-9zm-1 5v5l4.28 2.54.72-1.21-3.5-2.08V8H12z',
   starOutline: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
   trash: 'M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z',
   search: 'M15.5 14h-.79l-.28-.27C15.41 12.59 16 11.11 16 9.5 16 5.91 13.09 3 9.5 3S3 5.91 3 9.5 5.91 16 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z',
@@ -150,24 +153,30 @@ async function api(method, url, body) {
 // ---------- state ----------
 const S = {
   user: '', readOnly: false, noAuth: false,
-  route: { view: '', path: '/', q: '' },
+  route: { view: '', path: '/', q: '', s: {}, key: '' },
   items: [], list: [], loading: false, error: '',
   selected: new Set(), anchor: -1,
-  layout: localStorage.getItem('gf.layout') || 'grid',
+  layout: localStorage.getItem('gf.layout') || 'list',
   sort: JSON.parse(localStorage.getItem('gf.sort') || '{"key":"name","dir":1}'),
   filter: '',
   details: localStorage.getItem('gf.details') === '1',
   clipboard: null,
   trashTtl: 30,
   lastDrivePath: '/',
+  pins: [],
+  usage: null,
+  searchTotal: 0,
 };
 const VIEWS = {
   drive: { title: 'My Drive', icon: 'drive' },
   recent: { title: 'Recent', icon: 'recent' },
-  starred: { title: 'Starred', icon: 'starOutline' },
   trash: { title: 'Trash', icon: 'trash' },
   search: { title: 'Search results', icon: 'search' },
 };
+const SEARCH_DAYS = { 1: 'Today', 7: 'Last 7 days', 30: 'Last 30 days', 90: 'Last 3 months', 365: 'Last year' };
+const SEARCH_SIZES = { lt1m: 'Smaller than 1 MB', gt10m: 'Larger than 10 MB', gt100m: 'Larger than 100 MB', gt1g: 'Larger than 1 GB', gt10g: 'Larger than 10 GB' };
+const FILTER_TYPES = ['folder', 'doc', 'sheet', 'slides', 'pdf', 'image', 'video', 'audio', 'archive', 'code'];
+const typeLabel = k => TYPES[k].label + (k === 'doc' ? 's & text' : k === 'folder' || k === 'image' || k === 'archive' ? 's' : '');
 
 // ---------- boot ----------
 async function init() {
@@ -217,26 +226,30 @@ function boot() {
     <header class="topbar">
       <button class="icon-btn menu-toggle" data-a="sidebar" title="Main menu">${icon('menu')}</button>
       <a class="brand" href="#/drive"><img src="/favicon.svg" alt=""><b>GFiles</b></a>
-      <form class="search" role="search">
-        <button class="icon-btn" type="submit" title="Search">${icon('search')}</button>
-        <input type="text" placeholder="Search in Drive" enterkeyhint="search" autocomplete="off" spellcheck="false">
-        <button class="icon-btn clear hidden" type="button" title="Clear search">${icon('close')}</button>
-      </form>
+      <div class="search-wrap">
+        <form class="search" role="search">
+          <button class="icon-btn" type="submit" title="Search">${icon('search')}</button>
+          <input type="text" placeholder="Search in ${esc(S.user ? 'Drive' : 'Drive')}" enterkeyhint="search" autocomplete="off" spellcheck="false">
+          <button class="icon-btn clear hidden" type="button" title="Clear search">${icon('close')}</button>
+          <button class="icon-btn" type="button" data-a="search-options" title="Search options">${icon('tune')}</button>
+        </form>
+        <div class="suggest hidden"></div>
+      </div>
       <div class="spacer"></div>
-      <button class="icon-btn theme-btn" data-a="theme" title="Toggle theme">${icon('theme')}</button>
       <button class="icon-btn" data-a="account" title="${esc(S.user)}"><span class="avatar">${esc((S.user || '?')[0])}</span></button>
     </header>
     <aside class="sidebar">
-      ${S.readOnly ? '' : `<button class="new-btn" data-a="new">${icon('add', '', 'color:var(--primary)')}<span>New</span></button>`}
+      ${S.readOnly ? '' : `<button class="new-btn" data-a="new">${icon('add')}<span>New</span></button>`}
       <nav class="nav">
         <a href="#/drive" data-view="drive" data-drop="/">${icon('drive')}My Drive</a>
         <a href="#/recent" data-view="recent">${icon('recent')}Recent</a>
-        <a href="#/starred" data-view="starred">${icon('starOutline')}Starred</a>
-        <hr>
         <a href="#/trash" data-view="trash">${icon('trash')}Trash</a>
-        <hr>
       </nav>
       <div class="storage"></div>
+      <div class="pins-section">
+        <div class="pins-head">${icon('pin', 'xs')}Starred folders</div>
+        <div class="pins"></div>
+      </div>
     </aside>
     <main class="main" id="main">
       <div class="main-head"><div class="crumbs"></div>
@@ -253,9 +266,11 @@ function boot() {
     ${S.readOnly ? '' : `<button class="fab" data-a="new">${icon('add')}<span>New</span></button>`}
   </div>`;
   bindShell();
+  bindPins();
   window.onhashchange = route;
   route();
   loadUsage();
+  loadPins();
 }
 
 // ---------- routing ----------
@@ -266,30 +281,62 @@ function parseHash() {
     const rest = h.slice(7);
     let p = '/';
     if (rest) { try { p = '/' + rest.split('/').filter(Boolean).map(decodeURIComponent).join('/'); } catch { p = '/'; } }
-    return { view: 'drive', path: p, q: '' };
+    return { view: 'drive', path: p, q: '', s: {}, key: 'drive:' + p };
   }
   if (h.startsWith('#/search')) {
-    const q = new URLSearchParams(h.split('?')[1] || '').get('q') || '';
-    return { view: 'search', path: '/', q };
+    const sp = new URLSearchParams(h.split('?')[1] || '');
+    const s = {};
+    for (const k of ['q', 'type', 'days', 'size', 'in']) s[k] = sp.get(k) || '';
+    return { view: 'search', path: '/', q: s.q, s, key: 'search:' + sp };
   }
   const v = h.slice(2);
-  if (VIEWS[v]) return { view: v, path: '/', q: '' };
-  return { view: 'drive', path: '/', q: '' };
+  if (VIEWS[v]) return { view: v, path: '/', q: '', s: {}, key: v };
+  return { view: 'drive', path: '/', q: '', s: {}, key: 'drive:/' };
+}
+
+function searchHash(s) {
+  const p = new URLSearchParams();
+  for (const k of ['q', 'type', 'days', 'size', 'in']) if (s[k]) p.set(k, s[k]);
+  return '#/search?' + p;
+}
+const hasSearch = s => !!(s.q || s.type || s.days || s.size);
+
+// Builds the API url; the query also understands type:, ext: and in: tokens.
+function searchApi(s, limit = 300) {
+  const p = new URLSearchParams();
+  const q = (s.q || '').replace(/(^|\s)(type|ext|in):(\S+)/gi, (m, sp, k, v) => {
+    k = k.toLowerCase();
+    if (k === 'in') p.set('in', v.startsWith('/') ? v : '/' + v);
+    else p.set(k, v.toLowerCase());
+    return ' ';
+  });
+  p.set('q', q.trim());
+  if (s.type && !p.has('type')) p.set('type', s.type);
+  if (s.days) p.set('days', s.days);
+  const sz = { lt1m: [0, 1 << 20], gt10m: [10 << 20, 0], gt100m: [100 << 20, 0], gt1g: [2 ** 30, 0], gt10g: [10 * 2 ** 30, 0] }[s.size];
+  if (sz) { if (sz[0]) p.set('minSize', sz[0]); if (sz[1]) p.set('maxSize', sz[1]); }
+  if (s.in && !p.has('in')) p.set('in', s.in);
+  p.set('limit', limit);
+  return '/api/search?' + p;
 }
 
 function route() {
   closeMenus();
+  closeSuggest();
   const r = parseHash();
-  const changed = r.view !== S.route.view || r.path !== S.route.path || r.q !== S.route.q;
+  const changed = r.key !== S.route.key;
+  const viewChanged = r.view !== S.route.view || r.path !== S.route.path;
   S.route = r;
   if (r.view === 'drive') S.lastDrivePath = r.path;
-  if (changed) { S.selected.clear(); S.anchor = -1; S.filter = ''; }
+  if (changed) { S.selected.clear(); S.anchor = -1; S.searchSorted = false; }
+  if (viewChanged) S.filter = '';
   $$('.nav a').forEach(a => a.classList.toggle('active', a.dataset.view === r.view));
   const input = $('.search input');
   if (input && document.activeElement !== input) input.value = r.view === 'search' ? r.q : '';
   $('.search .clear').classList.toggle('hidden', r.view !== 'search');
   $('.sidebar').classList.remove('open');
   $('.backdrop')?.remove();
+  renderPins();
   load(changed);
 }
 
@@ -302,9 +349,10 @@ async function load(showSpinner = true) {
     let d;
     if (r.view === 'drive') d = await api('GET', `/api/list?path=${enc(r.path)}`);
     else if (r.view === 'recent') d = await api('GET', '/api/recent');
-    else if (r.view === 'starred') d = await api('GET', '/api/starred');
-    else if (r.view === 'search') d = r.q ? await api('GET', `/api/search?q=${enc(r.q)}&path=/`) : { items: [] };
-    else if (r.view === 'trash') {
+    else if (r.view === 'search') {
+      d = hasSearch(r.s) ? await api('GET', searchApi(r.s)) : { items: [], total: 0 };
+      S.searchTotal = d.total || 0;
+    } else if (r.view === 'trash') {
       d = await api('GET', '/api/trash');
       S.trashTtl = d.ttlDays;
       d.items = d.items.map(e => ({ name: e.name, path: e.origPath, isDir: e.isDir, size: e.size, modTime: e.deletedAt, trashId: e.id }));
@@ -332,6 +380,7 @@ function sortedList() {
   if (S.filter) list = list.filter(it => typeOf(it) === S.filter || (S.filter === 'doc' && typeOf(it) === 'text'));
   const { key, dir } = S.sort;
   const coll = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
+  if (S.route.view === 'search' && !S.searchSorted) return list;
   list.sort((a, b) => {
     if (a.isDir !== b.isDir && S.route.view !== 'recent') return a.isDir ? -1 : 1;
     let c = 0;
@@ -367,7 +416,7 @@ function renderHead() {
       return (i ? icon('chevron') : '') + `<button class="${last ? 'last' : ''}" data-crumb="${esc(c.path)}" data-drop="${esc(c.path)}" title="${esc(c.name)}">${esc(c.name)}${last && !S.readOnly ? icon('dropdown', 'xs') : ''}</button>`;
     }).join('');
   } else if (r.view === 'search') {
-    html = `<span class="title">Search results${r.q ? ` for “${esc(r.q)}”` : ''}</span>`;
+    html = `<span class="title">${r.q ? `Results for “${esc(r.q)}”` : 'Search'}</span>`;
   } else {
     html = `<span class="title">${VIEWS[r.view].title}</span>`;
   }
@@ -391,13 +440,14 @@ function renderToolbar() {
         <button class="icon-btn" data-sel="restore" title="Restore">${icon('restore')}</button>
         <button class="icon-btn" data-sel="purge" title="Delete forever">${icon('trash')}</button>`;
     } else {
-      const allStarred = sel.every(i => i.starred);
+      const allDirs = sel.every(i => i.isDir);
+      const allPinned = allDirs && sel.every(i => i.pinned);
       btns = `
         <button class="icon-btn" data-sel="download" title="Download">${icon('download')}</button>
         ${ro ? '' : `<button class="icon-btn" data-sel="move" title="Move">${icon('move')}</button>
         <button class="icon-btn" data-sel="delete" title="Move to trash">${icon('trash')}</button>
         ${sel.length === 1 ? `<button class="icon-btn" data-sel="rename" title="Rename">${icon('edit')}</button>` : ''}
-        <button class="icon-btn" data-sel="star" title="${allStarred ? 'Remove from Starred' : 'Add to Starred'}">${icon(allStarred ? 'star' : 'starOutline')}</button>`}
+        ${allDirs ? `<button class="icon-btn ${allPinned ? 'active' : ''}" data-sel="pin" title="${allPinned ? 'Remove from Starred folders' : 'Add to Starred folders'}">${icon('pin')}</button>` : ''}`}
         <button class="icon-btn" data-sel="more" title="More actions">${icon('more')}</button>`;
     }
     el.innerHTML = `<div class="selbar">
@@ -406,15 +456,49 @@ function renderToolbar() {
     return;
   }
   if (v === 'trash') {
-    el.innerHTML = `<div class="selbar" style="background:var(--surface-2);justify-content:space-between;padding:0 8px 0 20px;height:48px">
-      <span style="color:var(--text-2)">Items in trash are deleted forever after ${S.trashTtl} ${plural(S.trashTtl, 'day', 'days')}</span>
+    el.innerHTML = `<div class="banner">
+      ${icon('info', 'sm')}<span>Items in trash are deleted forever after ${S.trashTtl} ${plural(S.trashTtl, 'day', 'days')}</span>
       ${S.items.length && !S.readOnly ? `<button class="btn text" data-a="empty-trash">Empty trash</button>` : ''}</div>`;
+    return;
+  }
+  if (v === 'search') {
+    const s = S.route.s;
+    const chip = (key, label, on) => `<button class="chip ${on ? 'on' : ''}" data-schip="${key}">${on ? icon('check') : ''}<span>${esc(label)}</span>${icon('dropdown')}</button>`;
+    const inName = s.in ? (s.in === '/' ? 'My Drive' : basename(s.in)) : '';
+    const shown = S.items.length;
+    el.innerHTML = `
+      ${chip('type', s.type ? typeLabel(s.type) : 'Type', !!s.type)}
+      ${chip('days', s.days ? SEARCH_DAYS[s.days] || `Last ${s.days} days` : 'Modified', !!s.days)}
+      ${chip('size', s.size ? SEARCH_SIZES[s.size] : 'Size', !!s.size)}
+      ${chip('in', s.in ? `In “${inName}”` : 'Location', !!s.in)}
+      ${s.type || s.days || s.size || s.in ? `<button class="btn text" data-a="search-clear">Clear filters</button>` : ''}
+      <span class="grow"></span>
+      ${hasSearch(s) && !S.loading ? `<span class="result-count">${S.searchTotal.toLocaleString('en')} ${plural(S.searchTotal, 'result', 'results')}${S.searchTotal > shown ? ` · showing ${shown}` : ''}</span>` : ''}`;
     return;
   }
   const f = S.filter;
   el.innerHTML = `
-    <button class="chip ${f ? 'on' : ''}" data-a="filter">${f ? icon('check') : ''}${f ? TYPES[f].label : 'Type'}${icon('dropdown')}</button>
+    <button class="chip ${f ? 'on' : ''}" data-a="filter">${f ? icon('check') : ''}<span>${f ? typeLabel(f) : 'Type'}</span>${icon('dropdown')}</button>
     ${f ? `<button class="icon-btn" data-a="filter-clear" title="Clear filter">${icon('close', 'sm')}</button>` : ''}`;
+}
+
+function openSearchChip(key, anchor) {
+  const s = S.route.s;
+  const set = patch => { location.hash = searchHash({ ...s, ...patch }); };
+  const opt = (label, val, cur, ic = 'blank', html) => ({ label, html, icon: cur === val ? 'check' : ic, fn: () => set({ [key]: val }) });
+  let items;
+  if (key === 'type') {
+    items = [opt('Any type', '', s.type), '-', ...FILTER_TYPES.map(k => ({ label: typeLabel(k), html: icon(TYPES[k].icon, '', `color:${TYPES[k].color}`) + (s.type === k ? '' : ''), fn: () => set({ type: k }) }))];
+  } else if (key === 'days') {
+    items = [opt('Any time', '', s.days), '-', ...Object.entries(SEARCH_DAYS).map(([d, l]) => opt(l, d, s.days))];
+  } else if (key === 'size') {
+    items = [opt('Any size', '', s.size), '-', ...Object.entries(SEARCH_SIZES).map(([k, l]) => opt(l, k, s.size))];
+  } else {
+    items = [opt('Anywhere', '', s.in)];
+    if (S.lastDrivePath !== '/') items.push(opt(`Current folder (${basename(S.lastDrivePath)})`, S.lastDrivePath, s.in, 'folder'));
+    if (S.pins.length) items.push('-', ...S.pins.filter(p => p.exists).map(p => opt(p.name, p.path, s.in, 'pin')));
+  }
+  openMenu(items, anchor);
 }
 
 const EMPTY_ART = `<svg class="art" viewBox="0 0 220 160" fill="none"><rect x="30" y="40" width="160" height="100" rx="14" fill="var(--surface-3)"/><path d="M30 54a14 14 0 0 1 14-14h40l12 12h80a14 14 0 0 1 14 14v6H30z" fill="var(--primary-container)"/><rect x="60" y="80" width="100" height="8" rx="4" fill="var(--border-strong)"/><rect x="60" y="98" width="70" height="8" rx="4" fill="var(--border)"/><circle cx="170" cy="40" r="22" fill="var(--primary)"/><path d="M170 30v20M160 40h20" stroke="var(--on-primary)" stroke-width="4" stroke-linecap="round"/></svg>`;
@@ -424,9 +508,8 @@ function renderEmpty() {
   const map = {
     drive: ['Drop files here', 'Or use the “New” button to upload files or create a folder'],
     recent: ['No recent files', 'Recently modified files will show up here'],
-    starred: ['No starred files', 'Add stars to things you want to find easily later'],
     trash: ['Trash is empty', 'Items moved to the trash will appear here'],
-    search: ['No results', 'Try a different search'],
+    search: hasSearch(S.route.s) ? ['No results', 'Try other words or remove some filters'] : ['Search your files', 'Type part of a name. Use the filters, or tokens like type:video, ext:pdf, in:/folder'],
   };
   const [h, p] = S.filter ? ['No matching files', 'Clear the filter to see all items'] : map[v];
   return `<div class="empty">${EMPTY_ART}<h3>${h}</h3><p>${p}</p></div>`;
@@ -444,6 +527,17 @@ function sortLabel() {
   return { name: 'Name', modTime: S.route.view === 'trash' ? 'Date deleted' : 'Last modified', size: 'File size' }[S.sort.key];
 }
 
+const sizeText = it => (it.isDir ? (it.size >= 0 ? fmtSize(it.size) : '—') : fmtSize(it.size));
+
+function summaryLine() {
+  const dirs = S.list.filter(i => i.isDir), files = S.list.length - dirs.length;
+  const total = S.list.reduce((a, i) => a + Math.max(0, i.size || 0), 0);
+  const parts = [];
+  if (dirs.length) parts.push(`${dirs.length} ${plural(dirs.length, 'folder', 'folders')}`);
+  if (files) parts.push(`${files} ${plural(files, 'file', 'files')}`);
+  return `<div class="summary">${parts.join(', ')}${total ? ` · ${fmtSize(total)}` : ''}</div>`;
+}
+
 function renderGrid() {
   const folders = [], files = [];
   S.list.forEach((it, i) => (it.isDir ? folders : files).push([it, i]));
@@ -454,8 +548,8 @@ function renderGrid() {
     html += `<div class="section-title">Folders${sortBtn}</div><div class="folders">`;
     html += folders.map(([it, i]) => `
       <div class="folder item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        ${icon('folder')}<span class="name">${esc(it.name)}</span>
-        ${it.starred ? icon('star', 'star-badge') : ''}
+        ${icon('folder')}<div class="fmeta"><span class="name">${esc(it.name)}</span><span class="sub">${sizeText(it)}</span></div>
+        ${it.pinned ? icon('pin', 'star-badge') : ''}
         <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button>
       </div>`).join('');
     html += '</div>';
@@ -471,19 +565,18 @@ function renderGrid() {
         thumb = (t === 'video' ? `<span class="play" style="background:${T.color}">${icon('play')}</span>` : icon(T.icon, 'big-icon', `color:${T.color}`)) +
           (extOf(it.name) ? `<span class="ext-label">${esc(extOf(it.name).slice(0, 5))}</span>` : '');
       }
-      const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 9%, var(--surface))"`;
-      const when = S.route.view === 'trash' ? 'Deleted ' : 'Modified ';
+      const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 10%, var(--surface-1))"`;
       return `
       <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.starred ? icon('star', 'star-badge') : ''}
+        <div class="card-head">${typeIcon(it)}<span class="name">${esc(it.name)}</span>
           <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></div>
         <div class="card-thumb"${tint}>${thumb}</div>
-        <div class="meta">${when}${fmtDate(it.modTime)} · ${fmtSize(it.size)}</div>
+        <div class="meta"><span>${fmtDate(it.modTime)}</span><span>${fmtSize(it.size)}</span></div>
       </div>`;
     }).join('');
     html += '</div>';
   }
-  return html;
+  return html + summaryLine();
 }
 
 function cls(it) {
@@ -496,25 +589,28 @@ function renderList() {
   const v = S.route.view;
   const showLoc = v !== 'drive';
   const th = (key, label, c = '') => {
-    const on = S.sort.key === key;
-    return `<th class="sortable ${c}" data-sort="${key}">${label}${on ? icon('arrowUp', 'arrow' + (S.sort.dir < 0 ? ' desc' : '')) : ''}</th>`;
+    const on = S.sort.key === key && (v !== 'search' || S.searchSorted);
+    return `<th class="sortable ${c} ${on ? 'on' : ''}" data-sort="${key}"><span>${label}${on ? icon('arrowUp', 'arrow' + (S.sort.dir < 0 ? ' desc' : '')) : ''}</span></th>`;
   };
   const drag = !S.readOnly && v !== 'trash' ? 'draggable="true"' : '';
-  let html = `<table class="table"><thead><tr>
-    ${th('name', 'Name')}
-    ${showLoc ? `<th class="col-loc">${v === 'trash' ? 'Original location' : 'Location'}</th>` : ''}
+  let html = `<div class="table-card"><table class="table"><thead><tr>
+    ${th('name', 'Name', 'col-name')}
+    ${showLoc ? `<th class="col-loc"><span>${v === 'trash' ? 'Original location' : 'Location'}</span></th>` : ''}
     ${th('modTime', v === 'trash' ? 'Date deleted' : 'Last modified', 'col-date')}
-    ${th('size', 'File size', 'col-size')}
+    <th class="col-type"><span>Type</span></th>
+    ${th('size', 'Size', 'col-size')}
     <th class="col-actions"></th></tr></thead><tbody>`;
   html += S.list.map((it, i) => {
     const dir = dirname(it.path);
-    const loc = showLoc ? `<td class="loc"><a href="${driveHash(dir)}" title="${esc(dir)}">${icon('folder', 'xs')}${esc(dir === '/' ? 'My Drive' : basename(dir))}</a></td>` : '';
+    const loc = showLoc ? `<td class="loc"><a href="${driveHash(dir)}" title="${esc(dir)}">${icon('folder', 'xs')}<span>${esc(dir === '/' ? 'My Drive' : basename(dir))}</span></a></td>` : '';
+    const t = typeOf(it);
+    const typeName = it.isDir ? 'Folder' : (extOf(it.name) ? extOf(it.name).toUpperCase() + ' ' : '') + (t === 'other' ? 'file' : TYPES[t].label.toLowerCase());
     return `<tr class="item${cls(it)}" data-i="${i}" ${drag}>
-      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.starred ? icon('star', 'star-badge') : ''}</div></td>
-      ${loc}<td class="date">${fmtDate(it.modTime)}</td><td>${it.isDir ? '—' : fmtSize(it.size)}</td>
-      <td><button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></td></tr>`;
+      <td class="name-cell" title="${esc(it.name)}"><div>${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}</div></td>
+      ${loc}<td class="date">${fmtDate(it.modTime)}</td><td class="type">${esc(typeName)}</td><td class="size">${sizeText(it)}</td>
+      <td class="act"><button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></td></tr>`;
   }).join('');
-  return html + '</tbody></table>';
+  return html + `</tbody></table>${summaryLine()}</div>`;
 }
 
 function updateSelection() {
@@ -569,15 +665,146 @@ function renderDetails() {
 }
 
 // ---------- storage ----------
+function fmtAgo(t) {
+  const s = (Date.now() - new Date(t)) / 1000;
+  if (s < 60) return 'just now';
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  return `${Math.round(s / 86400)} d ago`;
+}
+const fmtDur = sec => (sec < 60 ? `${sec.toFixed(1)} s` : `${Math.floor(sec / 60)} min ${Math.round(sec % 60)} s`);
+const num = n => (n || 0).toLocaleString('en');
+
+let usageTimer, wasIndexing = false;
 async function loadUsage() {
+  clearTimeout(usageTimer);
   try {
-    const u = await api('GET', '/api/usage');
-    const el = $('.storage');
-    if (!u.ok || !el) return;
-    const pct = u.total ? Math.min(100, (u.used / u.total) * 100) : 0;
-    el.classList.toggle('warn', pct > 90);
-    el.innerHTML = `<div class="bar"><i style="width:${pct.toFixed(1)}%"></i></div>${fmtSize(u.used)} of ${fmtSize(u.total)} used`;
+    S.usage = await api('GET', '/api/usage');
+    renderStorage();
   } catch { /* ignore */ }
+  const ix = S.usage?.index;
+  const busy = ix && (!ix.ready || ix.scanning);
+  if (busy) wasIndexing = true;
+  else if (wasIndexing) { wasIndexing = false; reload(); } // folder sizes are known now
+  usageTimer = setTimeout(loadUsage, busy ? 2500 : 60000);
+}
+
+function renderStorage() {
+  const u = S.usage, el = $('.storage');
+  if (!u || !el) return;
+  const ix = u.index || {};
+  const total = u.total || 0, used = u.used || 0;
+  const pct = total ? (used / total) * 100 : 0;
+  const mine = total && ix.ready ? (Math.min(ix.size, used) / total) * 100 : 0;
+  const state = !ix.ready ? 'indexing' : ix.scanning ? 'scanning' : 'ok';
+  const tip = ix.ready
+    ? `${num(ix.files)} files · ${num(ix.dirs)} folders\nContent: ${fmtSize(ix.size)}\nDisk: ${fmtSize(used)} used of ${fmtSize(total)}, ${fmtSize(u.free)} free\nIndexed ${fmtAgo(ix.lastScan)} in ${fmtDur(ix.duration)}`
+    : `Indexing… ${num(ix.progress)} items scanned`;
+  const sub = !ix.ready ? `Indexing… ${num(ix.progress)} items`
+    : ix.scanning ? `Rescanning… ${num(ix.progress)} items`
+    : `${num(ix.files)} files · ${num(ix.dirs)} folders`;
+  el.className = 'storage' + (pct > 90 ? ' warn' : '');
+  el.innerHTML = `
+    <a class="st-head" href="#/drive" title="${esc(tip)}"><span class="dot ${state}"></span><span class="st-name">${esc(u.name || 'Storage')}</span>${icon('info', 'xs st-info')}</a>
+    ${u.ok ? `<div class="meter" title="${esc(tip)}"><i class="other" style="width:${pct.toFixed(2)}%"></i><i class="mine" style="width:${mine.toFixed(2)}%"></i>
+      <span>${fmtSize(used)} / ${fmtSize(total)} (${Math.round(pct)}%)</span></div>` : ''}
+    <div class="st-sub">${sub}</div>`;
+}
+
+// ---------- starred (pinned) folders ----------
+async function loadPins() {
+  try { S.pins = (await api('GET', '/api/pins')).pins || []; } catch { S.pins = []; }
+  renderPins();
+}
+
+function renderPins() {
+  const el = $('.pins');
+  if (!el) return;
+  if (!S.pins.length) {
+    el.innerHTML = `<div class="pins-empty">Right-click a folder and choose “Add to Starred folders”.</div>`;
+    return;
+  }
+  const cur = S.route.view === 'drive' ? S.route.path : null;
+  el.innerHTML = S.pins.map((p, i) => `
+    <a class="pin ${p.path === cur ? 'active' : ''} ${p.exists ? '' : 'missing'}" href="${driveHash(p.path)}" data-pin="${i}" data-drop="${esc(p.path)}"
+       draggable="${S.readOnly ? 'false' : 'true'}" title="${esc(p.path)}${p.exists ? '' : ' (not found)'}">
+      ${icon('folder', 'sm')}<span class="nm">${esc(p.name)}</span>
+      ${S.readOnly ? '' : `<button class="icon-btn unpin" data-unpin="${i}" title="Remove from Starred folders">${icon('close', 'xs')}</button>`}
+    </a>`).join('');
+}
+
+async function pinPaths(paths, on) {
+  try {
+    await api('POST', '/api/pin', { paths, pinned: on });
+    S.items.forEach(i => { if (paths.includes(i.path)) i.pinned = on; });
+    await loadPins();
+    renderContent();
+    renderToolbar();
+    toast(on ? (paths.length === 1 ? `“${basename(paths[0])}” added to Starred folders` : `${paths.length} folders added to Starred folders`) : 'Removed from Starred folders');
+  } catch (e) { toast(e.message); }
+}
+
+const PIN_TYPE = 'application/x-gfiles-pin';
+function bindPins() {
+  const el = $('.pins');
+  el.addEventListener('click', e => {
+    const b = e.target.closest('[data-unpin]');
+    if (!b) return;
+    e.preventDefault();
+    e.stopPropagation();
+    pinPaths([S.pins[+b.dataset.unpin].path], false);
+  });
+  el.addEventListener('contextmenu', e => {
+    const a = e.target.closest('.pin');
+    if (!a) return;
+    e.preventDefault();
+    const p = S.pins[+a.dataset.pin];
+    const items = [{ label: 'Open', icon: 'folder', fn: () => { location.hash = driveHash(p.path); } }];
+    if (!S.readOnly) items.push({ label: 'Remove from Starred folders', icon: 'close', fn: () => pinPaths([p.path], false) });
+    openMenu(items, { x: e.clientX, y: e.clientY });
+  });
+  let from = -1;
+  const clear = () => $$('.pin', el).forEach(n => n.classList.remove('dragging', 'drop-before', 'drop-after'));
+  el.addEventListener('dragstart', e => {
+    const a = e.target.closest('.pin');
+    if (!a) return;
+    from = +a.dataset.pin;
+    e.dataTransfer.setData(PIN_TYPE, String(from));
+    e.dataTransfer.effectAllowed = 'move';
+    a.classList.add('dragging');
+  });
+  el.addEventListener('dragend', () => { from = -1; clear(); });
+  el.addEventListener('dragover', e => {
+    if (from < 0) return;
+    const a = e.target.closest('.pin');
+    e.preventDefault();
+    e.stopPropagation();
+    if (!a) return;
+    const r = a.getBoundingClientRect();
+    $$('.pin', el).forEach(n => n.classList.remove('drop-before', 'drop-after'));
+    a.classList.add(e.clientY > r.top + r.height / 2 ? 'drop-after' : 'drop-before');
+  });
+  el.addEventListener('drop', e => {
+    if (from < 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    const a = e.target.closest('.pin');
+    if (a) {
+      const r = a.getBoundingClientRect();
+      let to = +a.dataset.pin + (e.clientY > r.top + r.height / 2 ? 1 : 0);
+      if (to > from) to--;
+      if (to !== from) {
+        const list = S.pins.slice();
+        const [m] = list.splice(from, 1);
+        list.splice(to, 0, m);
+        S.pins = list;
+        renderPins();
+        api('POST', '/api/pins/order', { paths: list.map(p => p.path) }).catch(err => toast(err.message));
+      }
+    }
+    from = -1;
+    clear();
+  });
 }
 
 // ---------- shell events ----------
@@ -588,7 +815,6 @@ function bindShell() {
     if (!a) return;
     const act = a.dataset.a;
     if (act === 'new') openNewMenu(a);
-    else if (act === 'theme') toggleTheme();
     else if (act === 'account') openAccountMenu(a);
     else if (act === 'refresh') { reload(); loadUsage(); }
     else if (act === 'details') { S.details = !S.details; localStorage.setItem('gf.details', S.details ? '1' : '0'); renderHead(); renderDetails(); }
@@ -597,6 +823,8 @@ function bindShell() {
     else if (act === 'filter') openFilterMenu(a);
     else if (act === 'filter-clear') { S.filter = ''; S.selected.clear(); render(); }
     else if (act === 'sort-menu') openSortMenu(a);
+    else if (act === 'search-options') searchOptionsDialog();
+    else if (act === 'search-clear') { location.hash = searchHash({ q: S.route.s.q }); }
   });
   $('.view-toggle').addEventListener('click', e => {
     const b = e.target.closest('[data-layout]');
@@ -613,19 +841,46 @@ function bindShell() {
   });
   $('.toolbar').addEventListener('click', e => {
     const b = e.target.closest('[data-sel]');
-    if (b) selectionAction(b.dataset.sel, b);
+    if (b) return selectionAction(b.dataset.sel, b);
+    const c = e.target.closest('[data-schip]');
+    if (c) openSearchChip(c.dataset.schip, c);
   });
 
-  // search
+  // search box with live suggestions
   const form = $('.search'), input = $('input', form);
-  let t;
-  form.onsubmit = e => { e.preventDefault(); doSearch(input.value, false); };
-  input.addEventListener('input', () => {
-    clearTimeout(t);
-    t = setTimeout(() => { if (input.value.trim().length >= 2) doSearch(input.value, true); }, 350);
+  form.onsubmit = e => {
+    e.preventDefault();
+    const act = $('.suggest .s-row.active');
+    if (act) { act.click(); return; }
+    doSearch(input.value);
+  };
+  input.addEventListener('input', () => suggest(input.value));
+  input.addEventListener('focus', () => { if (input.value.trim()) suggest(input.value); });
+  input.addEventListener('blur', () => setTimeout(closeSuggest, 150));
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Escape') { closeSuggest(); input.blur(); return; }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const rows = $$('.suggest .s-row');
+      if (!rows.length) return;
+      e.preventDefault();
+      let i = rows.findIndex(r => r.classList.contains('active'));
+      rows[i]?.classList.remove('active');
+      i = e.key === 'ArrowDown' ? (i + 1) % rows.length : (i <= 0 ? rows.length - 1 : i - 1);
+      rows[i].classList.add('active');
+    }
   });
-  input.addEventListener('keydown', e => { if (e.key === 'Escape') { input.value = ''; input.blur(); exitSearch(); } });
-  $('.clear', form).onclick = () => { input.value = ''; exitSearch(); };
+  $('.clear', form).onclick = () => { input.value = ''; closeSuggest(); exitSearch(); };
+  $('.suggest').addEventListener('mousedown', e => e.preventDefault());
+  $('.suggest').addEventListener('click', e => {
+    const row = e.target.closest('.s-row');
+    if (!row) return;
+    closeSuggest();
+    if (row.dataset.all != null) return doSearch(input.value);
+    const it = suggestItems[+row.dataset.k];
+    if (!it) return;
+    if (it.isDir) location.hash = driveHash(it.path);
+    else openViewer([it], 0);
+  });
 
   bindContent();
   bindDnD();
@@ -636,19 +891,69 @@ function bindShell() {
   });
 }
 
-function doSearch(q, replace) {
+function doSearch(q) {
   q = q.trim();
-  if (!q) return exitSearch();
-  const h = '#/search?q=' + enc(q);
-  if (replace && S.route.view === 'search') history.replaceState(null, '', h), route();
-  else location.hash = h;
+  closeSuggest();
+  const base = S.route.view === 'search' ? S.route.s : {};
+  if (!q && !hasSearch({ ...base, q: '' })) return exitSearch();
+  location.hash = searchHash({ ...base, q });
 }
 function exitSearch() { if (S.route.view === 'search') location.hash = driveHash(S.lastDrivePath); }
 
-function toggleTheme() {
-  const dark = !document.documentElement.classList.contains('dark');
-  document.documentElement.classList.toggle('dark', dark);
-  localStorage.setItem('gf.theme', dark ? 'dark' : 'light');
+let suggestSeq = 0, suggestTimer, suggestItems = [];
+function closeSuggest() { $('.suggest')?.classList.add('hidden'); suggestSeq++; }
+function suggest(q) {
+  clearTimeout(suggestTimer);
+  q = q.trim();
+  if (!q) { closeSuggest(); return; }
+  const seq = ++suggestSeq;
+  suggestTimer = setTimeout(async () => {
+    let d;
+    try { d = await api('GET', searchApi({ q }, 8)); } catch { return; }
+    if (seq !== suggestSeq) return;
+    suggestItems = d.items || [];
+    const box = $('.suggest');
+    const rows = suggestItems.map((it, k) => {
+      const dir = dirname(it.path);
+      return `<div class="s-row" data-k="${k}">${typeIcon(it)}<span class="nm">${esc(it.name)}</span>
+        <span class="loc">${esc(dir === '/' ? 'My Drive' : dir.slice(1))}</span><span class="sz">${sizeText(it)}</span></div>`;
+    }).join('');
+    box.innerHTML = (rows || '<div class="s-empty">No matches</div>') +
+      `<div class="s-row s-all" data-all>${icon('search', 'sm')}<span class="nm">${d.total > suggestItems.length ? `See all ${num(d.total)} results` : 'Open search results'}</span><span class="kbd">Enter</span></div>`;
+    box.classList.remove('hidden');
+  }, 120);
+}
+
+function searchOptionsDialog() {
+  const s = S.route.view === 'search' ? S.route.s : { q: $('.search input').value.trim() };
+  const sel = (name, opts, cur) => `<select name="${name}" class="field">${opts.map(([v, l]) => `<option value="${esc(v)}" ${String(cur || '') === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const locs = [['', 'Anywhere']];
+  if (S.lastDrivePath !== '/') locs.push([S.lastDrivePath, `Current folder (${basename(S.lastDrivePath)})`]);
+  S.pins.filter(p => p.exists).forEach(p => locs.push([p.path, `★ ${p.name}`]));
+  if (s.in && !locs.some(l => l[0] === s.in)) locs.push([s.in, s.in]);
+  dialog(`<form class="dialog opts"><h2>Search options</h2>
+    <label>Name contains<input class="field" name="q" value="${esc(s.q || '')}" placeholder="Part of a file or folder name" spellcheck="false"></label>
+    <label>Type${sel('type', [['', 'Any type'], ...FILTER_TYPES.map(k => [k, typeLabel(k)])], s.type)}</label>
+    <label>Modified${sel('days', [['', 'Any time'], ...Object.entries(SEARCH_DAYS)], s.days)}</label>
+    <label>Size${sel('size', [['', 'Any size'], ...Object.entries(SEARCH_SIZES)], s.size)}</label>
+    <label>Location${sel('in', locs, s.in)}</label>
+    <p class="hint">Tip: you can also type <code>type:video</code>, <code>ext:pdf</code> or <code>in:/folder</code> right in the search box.</p>
+    <div class="actions"><button type="button" class="btn text" data-reset>Reset</button><span class="grow"></span><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Search</button></div></form>`,
+  (d, done) => {
+    d.q.focus();
+    $('[data-x]', d).onclick = () => done(null);
+    $('[data-reset]', d).onclick = () => { d.reset(); for (const el of d.elements) if (el.name) el.value = ''; };
+    d.onsubmit = e => {
+      e.preventDefault();
+      const ns = {};
+      for (const k of ['q', 'type', 'days', 'size', 'in']) ns[k] = d[k].value.trim();
+      done(ns);
+    };
+  }).then(ns => {
+    if (!ns) return;
+    if (!hasSearch(ns) && !ns.in) return exitSearch();
+    location.hash = searchHash(ns);
+  });
 }
 
 function toggleSidebar() {
@@ -665,13 +970,8 @@ function toggleSidebar() {
 }
 
 function openAccountMenu(anchor) {
-  const dark = document.documentElement.classList.contains('dark');
-  const items = [
-    { label: S.user + (S.readOnly ? ' (read-only)' : ''), icon: 'drive', disabled: true },
-    '-',
-    { label: dark ? 'Light theme' : 'Dark theme', icon: 'theme', fn: toggleTheme },
-  ];
-  if (!S.noAuth) items.push({ label: 'Sign out', icon: 'logout', fn: async () => { await api('POST', '/api/logout').catch(() => {}); location.hash = ''; showLogin(); } });
+  const items = [{ label: S.user + (S.readOnly ? ' (read-only)' : ''), icon: 'drive', disabled: true }];
+  if (!S.noAuth) items.push('-', { label: 'Sign out', icon: 'logout', fn: async () => { await api('POST', '/api/logout').catch(() => {}); location.hash = ''; showLogin(); } });
   openMenu(items, anchor, { alignRight: true });
 }
 
@@ -684,7 +984,7 @@ function openNewMenu(anchor, here) {
     { label: 'File upload', icon: 'upload', kbd: isMac ? '⌥U' : 'Alt+U', fn: () => pickFiles(dir, false) },
     { label: 'Folder upload', icon: 'folderUpload', kbd: isMac ? '⌥I' : 'Alt+I', fn: () => pickFiles(dir, true) },
     '-',
-    { label: 'Text document', icon: 'newFile', fn: () => newTextFile(dir) },
+    { label: 'New file', icon: 'newFile', fn: () => newFile(dir) },
   ];
   if (S.clipboard && S.route.view === 'drive') items.push('-', { label: `Paste (${objects(S.clipboard.paths.length)})`, icon: 'paste', kbd: isMac ? '⌘V' : 'Ctrl+V', fn: paste });
   if (here) items.push('-', { label: 'Download folder', icon: 'download', fn: () => download([{ path: dir, isDir: true }]) });
@@ -692,9 +992,8 @@ function openNewMenu(anchor, here) {
 }
 
 function openFilterMenu(anchor) {
-  const keys = ['folder', 'doc', 'sheet', 'slides', 'pdf', 'image', 'video', 'audio', 'archive', 'code'];
-  openMenu(keys.map(k => ({
-    label: TYPES[k].label + (k === 'doc' ? 's & text' : k === 'folder' || k === 'image' ? 's' : ''), html: icon(TYPES[k].icon, '', `color:${TYPES[k].color}`),
+  openMenu(FILTER_TYPES.map(k => ({
+    label: typeLabel(k), html: icon(TYPES[k].icon, '', `color:${TYPES[k].color}`),
     fn: () => { S.filter = k; S.selected.clear(); render(); },
   })), anchor);
 }
@@ -714,6 +1013,7 @@ function openSortMenu(anchor) {
 }
 function setSort(key, dir) {
   S.sort = { key, dir };
+  if (S.route.view === 'search') S.searchSorted = true;
   localStorage.setItem('gf.sort', JSON.stringify(S.sort));
   render();
 }
@@ -849,7 +1149,8 @@ function openItemMenu(anchor) {
       { label: 'Delete forever', icon: 'trash', danger: true, fn: () => purgeTrash(sel) },
     ];
   } else {
-    const allStarred = sel.every(i => i.starred);
+    const dirs = sel.filter(i => i.isDir);
+    const allPinned = dirs.length === sel.length && dirs.every(i => i.pinned);
     items = [];
     if (one) items.push({ label: 'Open', icon: one.isDir ? 'folder' : 'eye', fn: () => openItem(one) });
     if (one && !one.isDir) items.push({ label: 'Open in new tab', icon: 'openNew', fn: () => window.open(rawUrl(one.path), '_blank', 'noopener') });
@@ -861,7 +1162,7 @@ function openItemMenu(anchor) {
       items.push('-');
       items.push({ label: 'Move', icon: 'move', fn: () => moveDialog(sel, false) });
       items.push({ label: 'Copy to…', icon: 'copy', fn: () => moveDialog(sel, true) });
-      items.push({ label: allStarred ? 'Remove from Starred' : 'Add to Starred', icon: allStarred ? 'star' : 'starOutline', fn: () => star(sel, !allStarred) });
+      if (dirs.length === sel.length) items.push({ label: allPinned ? 'Remove from Starred folders' : 'Add to Starred folders', icon: 'pin', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
     }
     if (v !== 'drive' && one) items.push({ label: 'Show file location', icon: 'folder', fn: () => { location.hash = driveHash(dirname(one.path)); } });
     items.push({ label: 'Copy path', icon: 'link', fn: () => copyText(sel.map(s => s.path).join('\n')) });
@@ -879,7 +1180,7 @@ function selectionAction(act, btn) {
     case 'move': moveDialog(sel, false); break;
     case 'delete': trash(sel); break;
     case 'rename': rename(sel[0]); break;
-    case 'star': star(sel, !sel.every(i => i.starred)); break;
+    case 'pin': pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned)); break;
     case 'more': openItemMenu(btn); break;
     case 'restore': restoreTrash(sel); break;
     case 'purge': purgeTrash(sel); break;
@@ -917,7 +1218,7 @@ function bindKeys() {
     if (mod && e.key.toLowerCase() === 'c' && sel.length) { setClipboard('copy', sel); return; }
     if (mod && e.key.toLowerCase() === 'x' && sel.length) { setClipboard('cut', sel); return; }
     if (mod && e.key.toLowerCase() === 'v' && S.clipboard && S.route.view === 'drive') { e.preventDefault(); paste(); return; }
-    if (e.key.toLowerCase() === 's' && !mod && sel.length) { star(sel, !sel.every(i => i.starred)); }
+    if (e.key.toLowerCase() === 's' && !mod && sel.length && sel.every(i => i.isDir)) pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned));
   });
 }
 
@@ -1074,13 +1375,13 @@ async function newFolder(dir) {
   } catch (e) { toast(e.message); }
 }
 
-async function newTextFile(dir) {
-  const name = await promptDialog('New text document', 'Untitled.txt', { selectStem: true });
+async function newFile(dir) {
+  const name = await promptDialog('New file', 'Untitled.txt', { selectStem: true, hint: 'Type any name with the extension you need, e.g. notes.md, script.sh, data.json' });
   if (!name) return;
   try {
     const it = await api('POST', '/api/newfile', { dir, name });
-    if (S.route.view === 'drive' && S.route.path === dir) await reload();
-    openViewer([it], 0, true);
+    if (S.route.view === 'drive' && S.route.path === dir) { await reload(); selectByPath(it.path); }
+    if (isTextual(it) || typeOf(it) === 'other') openViewer([it], 0, true);
   } catch (e) { toast(e.message); }
 }
 
@@ -1090,6 +1391,7 @@ async function rename(it) {
   try {
     const res = await api('POST', '/api/rename', { path: it.path, name });
     await reload();
+    if (it.isDir) loadPins();
     selectByPath(res.path);
   } catch (e) { toast(e.message); }
 }
@@ -1105,15 +1407,6 @@ async function duplicate(items) {
   } catch (e) { toast(e.message); }
 }
 
-async function star(items, on) {
-  try {
-    await api('POST', '/api/star', { paths: items.map(i => i.path), starred: on });
-    items.forEach(i => { i.starred = on; });
-    if (S.route.view === 'starred' && !on) reload(); else renderContent(), renderToolbar();
-    toast(on ? 'Added to Starred' : 'Removed from Starred');
-  } catch (e) { toast(e.message); }
-}
-
 async function trash(items) {
   if (!items.length) return;
   try {
@@ -1121,6 +1414,7 @@ async function trash(items) {
     S.selected.clear();
     await reload();
     loadUsage();
+    if (items.some(i => i.isDir)) loadPins();
     if (res.errors?.length) { toast(res.errors.join('; ')); return; }
     const ids = res.trashIds;
     toast(items.length === 1 ? `“${items[0].name}” moved to trash` : `${objects(items.length)} moved to trash`, {
@@ -1169,6 +1463,7 @@ async function moveTo(paths, dest, copy) {
     const res = await api('POST', '/api/move', { paths, dest, copy });
     S.selected.clear();
     await reload();
+    if (!copy) loadPins();
     if (copy) loadUsage();
     const destName = dest === '/' ? 'My Drive' : basename(dest);
     if (res.errors?.length) toast(res.errors.join('; '));
@@ -1374,7 +1669,7 @@ function dialog(html, onMount) {
 }
 
 function promptDialog(title, value = '', opts = {}) {
-  return dialog(`<form class="dialog"><h2>${esc(title)}</h2><input class="field" value="${esc(value)}" spellcheck="false">
+  return dialog(`<form class="dialog"><h2>${esc(title)}</h2><input class="field" value="${esc(value)}" spellcheck="false">${opts.hint ? `<p class="hint">${esc(opts.hint)}</p>` : ''}
     <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn text" type="submit">${opts.ok || 'Create'}</button></div></form>`,
   (d, done) => {
     const input = $('input', d);

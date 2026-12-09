@@ -8,7 +8,6 @@ import (
 	"log"
 	"net/http"
 	"os"
-	"path"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -164,6 +163,7 @@ func (a *App) handleTrashRestore(w http.ResponseWriter, r *http.Request) {
 		}
 		os.Remove(filepath.Join(a.trashDir, id))
 		os.Remove(filepath.Join(a.trashDir, id+".json"))
+		a.idx.Refresh(a.relOf(dstAbs))
 		restored = append(restored, a.relOf(dstAbs))
 	}
 	writeJSON(w, map[string]any{"restored": restored, "errors": errs})
@@ -192,139 +192,4 @@ func (a *App) handleTrashEmpty(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, map[string]any{"errors": errs})
-}
-
-// ---------- stars ----------
-
-func (a *App) starsFile() string { return filepath.Join(a.metaDir, "stars.json") }
-
-func (a *App) loadStars() {
-	a.stars = map[string]bool{}
-	b, err := os.ReadFile(a.starsFile())
-	if err != nil {
-		return
-	}
-	var list []string
-	if json.Unmarshal(b, &list) == nil {
-		for _, p := range list {
-			a.stars[p] = true
-		}
-	}
-}
-
-// saveStars must be called with starsMu held.
-func (a *App) saveStars() {
-	if a.cfg.ReadOnly {
-		return
-	}
-	list := make([]string, 0, len(a.stars))
-	for p := range a.stars {
-		list = append(list, p)
-	}
-	sort.Strings(list)
-	b, _ := json.MarshalIndent(list, "", "  ")
-	if err := os.WriteFile(a.starsFile(), b, 0o644); err != nil {
-		log.Printf("save stars: %v", err)
-	}
-}
-
-func (a *App) isStarred(rel string) bool {
-	a.starsMu.Lock()
-	defer a.starsMu.Unlock()
-	return a.stars[rel]
-}
-
-func (a *App) moveStars(oldRel, newRel string) {
-	a.starsMu.Lock()
-	defer a.starsMu.Unlock()
-	changed := false
-	for p := range a.stars {
-		if p == oldRel || strings.HasPrefix(p, oldRel+"/") {
-			delete(a.stars, p)
-			a.stars[newRel+strings.TrimPrefix(p, oldRel)] = true
-			changed = true
-		}
-	}
-	if changed {
-		a.saveStars()
-	}
-}
-
-func (a *App) dropStars(rel string) {
-	a.starsMu.Lock()
-	defer a.starsMu.Unlock()
-	changed := false
-	for p := range a.stars {
-		if p == rel || strings.HasPrefix(p, rel+"/") {
-			delete(a.stars, p)
-			changed = true
-		}
-	}
-	if changed {
-		a.saveStars()
-	}
-}
-
-func (a *App) handleStar(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Paths   []string `json:"paths"`
-		Starred bool     `json:"starred"`
-	}
-	if err := readJSON(r, &req); err != nil {
-		jsonError(w, http.StatusBadRequest, err.Error())
-		return
-	}
-	a.starsMu.Lock()
-	for _, p := range req.Paths {
-		rel := cleanRel(p)
-		if rel == "/" || isMetaPath(rel) {
-			continue
-		}
-		if req.Starred {
-			a.stars[rel] = true
-		} else {
-			delete(a.stars, rel)
-		}
-	}
-	a.saveStars()
-	a.starsMu.Unlock()
-	writeJSON(w, map[string]any{"ok": true})
-}
-
-func (a *App) handleStarred(w http.ResponseWriter, r *http.Request) {
-	a.starsMu.Lock()
-	paths := make([]string, 0, len(a.stars))
-	for p := range a.stars {
-		paths = append(paths, p)
-	}
-	a.starsMu.Unlock()
-	items := []Item{}
-	var stale []string
-	for _, p := range paths {
-		abs, _, err := a.resolve(p)
-		if err != nil {
-			continue
-		}
-		fi, err := os.Lstat(abs)
-		if err != nil {
-			stale = append(stale, p)
-			continue
-		}
-		items = append(items, a.itemFromInfo(abs, fi))
-	}
-	if len(stale) > 0 && !a.cfg.ReadOnly {
-		a.starsMu.Lock()
-		for _, p := range stale {
-			delete(a.stars, p)
-		}
-		a.saveStars()
-		a.starsMu.Unlock()
-	}
-	sort.Slice(items, func(i, j int) bool {
-		if items[i].IsDir != items[j].IsDir {
-			return items[i].IsDir
-		}
-		return strings.ToLower(path.Base(items[i].Name)) < strings.ToLower(path.Base(items[j].Name))
-	})
-	writeJSON(w, map[string]any{"items": items})
 }
