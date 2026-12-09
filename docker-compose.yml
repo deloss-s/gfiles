@@ -1,3 +1,7 @@
+# Source of truth: this file in the repository. Each deploy copies it to the stack
+# folder on the Docker host next to .env, so there `docker compose up -d`, `logs`,
+# `restart` etc. work as for any other stack (without --build: the image is built
+# by the deploy, the source code is not in that folder).
 name: gfiles
 
 services:

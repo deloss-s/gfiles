@@ -2,13 +2,19 @@
 #
 # The Forgejo runner lives on the Docker host and mounts the host's Docker socket, so this job
 # builds the image and (re)creates the container right there: no registry, no
-# SSH, no repository secrets. The compose file comes from the repo; the password
-# and session secret live outside it, in /opt/gfiles/.env on the Docker host.
+# SSH, no repository secrets. The stack folder on the host ($STACK_DIR) holds .env
+# (password and session secret, not in the repo) and a copy of docker-compose.yml
+# that every deploy refreshes, so the stack can also be managed from there by hand.
 name: build-and-deploy
 
 # Manual only: Actions → build-and-deploy → Run workflow.
 on:
   workflow_dispatch:
+
+env:
+  STACK_DIR: /linux-all/selfhosted/docker/gfiles
+  # Where .env used to live; moved into STACK_DIR on the first deploy.
+  OLD_ENV_DIR: /opt/gfiles
 
 jobs:
   deploy:
@@ -29,26 +35,31 @@ jobs:
             fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
           git checkout -q FETCH_HEAD
 
-      # .env is not in the repo. It is kept on the Docker host in /opt/gfiles/.env and read
-      # through the Docker socket. If it does not exist yet, it is created once
-      # from the password/secret of the currently running container.
-      - name: Load .env from the Docker host
+      # The job container can't see host folders, so the stack folder is reached
+      # through a throwaway container that mounts it.
+      - name: Prepare the stack folder
         run: |
-          cfg="docker run --rm -i -v /opt/gfiles:/cfg alpine:3.22"
-          if $cfg test -f /cfg/.env; then
-            $cfg cat /cfg/.env > .env
-            echo "Using /opt/gfiles/.env"
+          cfg="docker run --rm -i -v $STACK_DIR:/stack -v $OLD_ENV_DIR:/old alpine:3.22"
+          if $cfg test -f /stack/.env; then
+            echo "Using $STACK_DIR/.env"
+          elif $cfg test -f /old/.env; then
+            $cfg sh -c 'umask 077; cp /old/.env /stack/.env'
+            echo "Moved $OLD_ENV_DIR/.env to $STACK_DIR/.env (the old file can be deleted)"
           elif docker inspect gfiles >/dev/null 2>&1; then
             docker inspect gfiles \
-              | jq -r '.[0].Config.Env[] | select(test("^(GFILES_PASSWORD|GFILES_SECRET)="))' \
-              | sed "s/^\([^=]*\)=\(.*\)$/\1='\2'/" > .env
-            grep -q '^GFILES_PASSWORD=' .env || { echo "::error::running container has no GFILES_PASSWORD"; exit 1; }
-            $cfg sh -c 'umask 077; cat > /cfg/.env' < .env
-            echo "Created /opt/gfiles/.env from the running container"
+              | jq -r '.[0].Config.Env[] | select(test("^(GFILES_PASSWORD|GFILES_SECRET|GFILES_PUBLIC_URL)="))' \
+              | sed "s/^\([^=]*\)=\(.*\)$/\1='\2'/" > .env.new
+            grep -q '^GFILES_PASSWORD=' .env.new || { echo "::error::running container has no GFILES_PASSWORD"; exit 1; }
+            $cfg sh -c 'umask 077; cat > /stack/.env' < .env.new
+            rm .env.new
+            echo "Created $STACK_DIR/.env from the running container"
           else
-            echo "::error::Create /opt/gfiles/.env on the Docker host (see .env.example), then run the workflow again"
+            echo "::error::Create $STACK_DIR/.env on the Docker host (see .env.example), then run the workflow again"
             exit 1
           fi
+          $cfg cat /stack/.env > .env
+          $cfg sh -c 'cat > /stack/docker-compose.yml' < docker-compose.yml
+          echo "Updated $STACK_DIR/docker-compose.yml"
 
       - name: Build and start
         run: |
