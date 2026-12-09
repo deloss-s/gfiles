@@ -689,6 +689,8 @@ async function loadUsage() {
   usageTimer = setTimeout(loadUsage, busy ? 2500 : 60000);
 }
 
+const dfStamp = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+
 function renderStorage() {
   const u = S.usage, el = $('.storage');
   if (!u || !el) return;
@@ -697,18 +699,28 @@ function renderStorage() {
   const pct = total ? (used / total) * 100 : 0;
   const mine = total && ix.ready ? (Math.min(ix.size, used) / total) * 100 : 0;
   const state = !ix.ready ? 'indexing' : ix.scanning ? 'scanning' : 'ok';
-  const tip = ix.ready
-    ? `${num(ix.files)} files · ${num(ix.dirs)} folders\nContent: ${fmtSize(ix.size)}\nDisk: ${fmtSize(used)} used of ${fmtSize(total)}, ${fmtSize(u.free)} free\nIndexed ${fmtAgo(ix.lastScan)} in ${fmtDur(ix.duration)}`
-    : `Indexing… ${num(ix.progress)} items scanned`;
+  const hasLast = ix.ready && ix.lastScan && new Date(ix.lastScan).getFullYear() > 2000;
+  const status = state === 'ok' ? 'Indexed' : state === 'scanning' ? 'Re-indexing…' : 'Indexing…';
   const sub = !ix.ready ? `Indexing… ${num(ix.progress)} items`
-    : ix.scanning ? `Rescanning… ${num(ix.progress)} items`
+    : ix.scanning ? `Re-indexing… ${num(ix.progress)} items`
     : `${num(ix.files)} files · ${num(ix.dirs)} folders`;
+  const row = (k, v) => `<dt>${k}</dt><dd>${v}</dd>`;
+  const pop = `<div class="st-pop" role="tooltip">
+    <div class="st-pop-head"><span class="dot ${state}"></span><b>${status}</b></div>
+    <dl>
+      ${row('Last indexed', hasLast ? `${dfStamp.format(new Date(ix.lastScan))} <span class="muted">(${fmtAgo(ix.lastScan)})</span>` : 'Not yet')}
+      ${hasLast ? row('Took', fmtDur(ix.duration)) : ''}
+      ${state !== 'ok' ? row('Scanned so far', `${num(ix.progress)} items`) : ''}
+      ${ix.ready ? row('Contents', `${num(ix.files)} files · ${num(ix.dirs)} folders`) + row('Size of files', fmtSize(ix.size)) : ''}
+      ${u.ok ? row('Disk', `${fmtSize(used)} used of ${fmtSize(total)}`) + row('Free', fmtSize(u.free)) : ''}
+    </dl>
+  </div>`;
   el.className = 'storage' + (pct > 90 ? ' warn' : '');
   el.innerHTML = `
-    <a class="st-head" href="#/drive" title="${esc(tip)}"><span class="dot ${state}"></span><span class="st-name">${esc(u.name || 'Storage')}</span>${icon('info', 'xs st-info')}</a>
-    ${u.ok ? `<div class="meter" title="${esc(tip)}"><i class="other" style="width:${pct.toFixed(2)}%"></i><i class="mine" style="width:${mine.toFixed(2)}%"></i>
+    <a class="st-head" href="#/drive"><span class="dot ${state}"></span><span class="st-name">${esc(u.name || 'Storage')}</span>${icon('info', 'xs st-info')}</a>
+    ${u.ok ? `<div class="meter"><i class="other" style="width:${pct.toFixed(2)}%"></i><i class="mine" style="width:${mine.toFixed(2)}%"></i>
       <span>${fmtSize(used)} / ${fmtSize(total)} (${Math.round(pct)}%)</span></div>` : ''}
-    <div class="st-sub">${sub}</div>`;
+    <div class="st-sub">${sub}</div>${pop}`;
 }
 
 // ---------- starred (pinned) folders ----------

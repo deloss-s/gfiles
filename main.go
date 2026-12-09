@@ -57,7 +57,7 @@ func loadConfig() *Config {
 		TrashTTL: 30 * 24 * time.Hour,
 		Name:     os.Getenv("GFILES_NAME"),
 
-		IndexInterval: time.Hour,
+		IndexInterval: 24 * time.Hour,
 	}
 	if d, err := time.ParseDuration(os.Getenv("GFILES_INDEX_INTERVAL")); err == nil {
 		c.IndexInterval = d

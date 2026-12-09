@@ -149,6 +149,20 @@ svg.i.xs { width: 16px; height: 16px; }
 .meter span { position: relative; z-index: 1; display: block; text-align: center; line-height: 24px; font-size: 12px; font-weight: 600; color: var(--text); text-shadow: 0 0 3px var(--surface-1), 0 0 6px var(--surface-1); letter-spacing: .1px; }
 .storage.warn .meter .mine { background: #d93025; }
 .st-sub { margin-top: 8px; font-size: 12px; color: var(--text-2); }
+.storage { position: relative; }
+.st-pop {
+  position: absolute; left: 0; right: 0; top: calc(100% + 6px); z-index: 50; background: var(--surface-1); color: var(--text);
+  border: 1px solid var(--outline-variant); border-radius: 16px; box-shadow: var(--shadow-3); padding: 14px 16px;
+  opacity: 0; visibility: hidden; transform: translateY(-4px); transition: opacity .15s var(--ease), transform .15s var(--ease), visibility .15s;
+  pointer-events: none;
+}
+:root.dark .st-pop { background: var(--surface-3); }
+.storage:hover .st-pop, .storage:focus-within .st-pop { opacity: 1; visibility: visible; transform: none; transition-delay: .2s; }
+.st-pop-head { display: flex; align-items: center; gap: 10px; font-size: 14px; margin-bottom: 10px; }
+.st-pop dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 0; font-size: 12.5px; }
+.st-pop dt { color: var(--text-3); white-space: nowrap; }
+.st-pop dd { margin: 0; font-variant-numeric: tabular-nums; }
+.st-pop .muted { color: var(--text-3); }
 
 .pins-section { margin-top: 10px; }
 .pins-head { display: flex; align-items: center; gap: 8px; padding: 8px 16px; font-size: 12px; font-weight: 600; color: var(--text-2); letter-spacing: .4px; text-transform: uppercase; }
