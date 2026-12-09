@@ -72,24 +72,28 @@ Open http://localhost:13000
 
 ## Deploy
 
-Everything comes from the repository; nothing has to be configured in Forgejo.
+**By hand.** On the Docker host, make a folder for the stack, put [docker-compose.yml](docker-compose.yml) and a `.env`
+(from [.env.example](.env.example); only the password is required) into it, then:
 
-- [docker-compose.yml](docker-compose.yml) — the service; every setting comes from a variable with a sensible default.
-- Stack folder on the Docker host, set by `GFILES_STACK_DIR`. It holds:
-  - `.env` — all settings: stack folder, files folder, share link address (`GFILES_PUBLIC_URL`), password, session
-    secret. **It is not in the repository**. Template: [.env.example](.env.example).
-  - `docker-compose.yml` — a copy refreshed on every deploy, so the stack can be handled from that folder like any other
-    (`docker compose logs -f`, `restart`, `up -d` without `--build`). Edit it in the repository, not there.
+```bash
+docker compose up -d
+```
 
-  The deploy finds the folder through a label the running container carries. On the very first deploy (no container
-  yet, or one started by an older version) it reads `GFILES_STACK_DIR` from `/opt/gfiles/.env` instead and moves that
-  file into the stack folder.
-  Everything else (folder `/mnt/nas`, port `13000`, login `admin`, etc.) has defaults in the compose file.
+The image is built straight from the git repository (`GFILES_SOURCE`, default: this repo on GitHub, `main`), so the
+folder needs no source code. Update with `docker compose up -d --build`. The Docker host needs `git` for that.
 
-The pipeline [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
+**Forgejo pipeline.** [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
 Actions → build-and-deploy → Run workflow (pushing to `main` does not deploy). The Forgejo runner lives on the Docker host
-and uses that machine's Docker socket, so the job simply runs `docker compose up -d --build` there
-and waits for the container to become healthy. No registry, SSH or secrets are involved.
+and uses that machine's Docker socket, so the job:
+
+1. finds the stack folder: the `gfiles.stack-dir` label of the running container (from `GFILES_STACK_DIR`), else the
+   folder `docker compose up` was run in (its compose label, if it has a `.env`), else `GFILES_STACK_DIR` from
+   `/opt/gfiles/.env` (older installs; that file is then moved into the stack folder);
+2. reads `.env` from there and refreshes the folder's `docker-compose.yml` from the repository;
+3. builds the image from the commit it runs on, recreates the container and waits for it to become healthy.
+
+No registry, SSH or secrets are involved. Edit `docker-compose.yml` in the repository: the copy in the stack folder is
+overwritten on every deploy.
 
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).
