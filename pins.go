@@ -92,6 +92,7 @@ func (a *App) handlePins(w http.ResponseWriter, r *http.Request) {
 	list := append([]string(nil), a.pins...)
 	a.pinsMu.Unlock()
 	out := make([]Pin, 0, len(list))
+	items := []Item{}
 	for _, p := range list {
 		pin := Pin{Path: p, Name: path.Base(p)}
 		if abs, _, err := a.resolve(p); err == nil {
@@ -100,8 +101,15 @@ func (a *App) handlePins(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		out = append(out, pin)
+		if pin.Exists {
+			if abs, _, err := a.resolve(p); err == nil {
+				if fi, err := os.Stat(abs); err == nil {
+					items = append(items, a.itemFromInfo(abs, fi))
+				}
+			}
+		}
 	}
-	writeJSON(w, map[string]any{"pins": out})
+	writeJSON(w, map[string]any{"pins": out, "items": items})
 }
 
 func (a *App) handlePin(w http.ResponseWriter, r *http.Request) {

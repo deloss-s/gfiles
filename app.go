@@ -32,6 +32,9 @@ type App struct {
 
 	pinsMu sync.Mutex
 	pins   []string
+
+	sharesMu sync.Mutex
+	shares   []*Share
 }
 
 type Item struct {
@@ -41,6 +44,7 @@ type Item struct {
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
 	Pinned  bool      `json:"pinned,omitempty"`
+	Shared  bool      `json:"shared,omitempty"`
 }
 
 func NewApp(cfg *Config) (*App, error) {
@@ -55,6 +59,7 @@ func NewApp(cfg *Config) (*App, error) {
 		}
 	}
 	a.loadPins()
+	a.loadShares()
 	a.idx = NewIndex(cfg.Root, cfg.IndexInterval)
 	return a, nil
 }
@@ -87,6 +92,12 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/trash/restore", a.requireWrite(a.handleTrashRestore))
 	mux.HandleFunc("POST /api/trash/delete", a.requireWrite(a.handleTrashDelete))
 	mux.HandleFunc("POST /api/trash/empty", a.requireWrite(a.handleTrashEmpty))
+
+	mux.HandleFunc("GET /api/shares", a.requireAuth(a.handleShares))
+	mux.HandleFunc("POST /api/shares", a.requireWrite(a.handleShareCreate))
+	mux.HandleFunc("POST /api/shares/update", a.requireWrite(a.handleShareUpdate))
+	mux.HandleFunc("POST /api/shares/delete", a.requireWrite(a.handleShareDelete))
+	a.shareRoutes(mux)
 }
 
 // ---------- path helpers ----------
@@ -188,6 +199,7 @@ func (a *App) itemFromInfo(abs string, fi fs.FileInfo) Item {
 		}
 		it.Pinned = a.isPinned(rel)
 	}
+	it.Shared = a.isShared(rel)
 	return it
 }
 

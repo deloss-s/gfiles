@@ -9,7 +9,6 @@ import (
 	"image/jpeg"
 	_ "image/png"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -39,7 +38,7 @@ func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
 	ext := strings.ToLower(filepath.Ext(abs))
 	if !thumbableExt[ext] || st.Size() > 60<<20 || a.cfg.ReadOnly {
 		// Browsers can render it themselves (webp, svg, avif...) or we can't cache.
-		http.Redirect(w, r, "/api/raw?path="+url.QueryEscape(r.URL.Query().Get("path")), http.StatusFound)
+		a.handleRaw(w, r) // serve the original (also works under share links)
 		return
 	}
 	sum := sha1.Sum([]byte(abs + "|" + strconv.FormatInt(st.ModTime().UnixNano(), 10) + "|" + strconv.FormatInt(st.Size(), 10)))
@@ -63,7 +62,7 @@ func (a *App) handleThumb(w http.ResponseWriter, r *http.Request) {
 		err = makeThumb(abs, cached)
 		<-thumbSem
 		if err != nil {
-			http.Redirect(w, r, "/api/raw?path="+url.QueryEscape(r.URL.Query().Get("path")), http.StatusFound)
+			a.handleRaw(w, r) // serve the original (also works under share links)
 			return
 		}
 	}
