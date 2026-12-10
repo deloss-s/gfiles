@@ -1,0 +1,71 @@
+# Build the gfiles image and push it to the Forgejo registry as
+# git.home.delosss.net/kamil/gfiles:<short commit hash> and :latest.
+#
+# This repo only builds the image. It is deployed by the docker repo
+# (stack proxmox/docker-vm-2/gfiles): its deploy pulls :latest, recreates the container and
+# removes the old image.
+#
+# Secrets: REGISTRY_USER and REGISTRY_TOKEN (a token with write:package), as in radicale-ui.
+name: build
+
+# Manual only: Actions → build → Run workflow.
+on:
+  workflow_dispatch:
+
+env:
+  REGISTRY: git.home.delosss.net
+  IMAGE: git.home.delosss.net/kamil/gfiles
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  build:
+    runs-on: docker
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      volumes:
+        - /var/run/docker.sock:/var/run/docker.sock
+    steps:
+      # Clone from our own Forgejo instead of actions/checkout, which the runner
+      # would download from data.forgejo.org.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q .
+          git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
+          git checkout -q FETCH_HEAD
+
+      - name: Build and push
+        env:
+          REGISTRY_USER: ${{ secrets.REGISTRY_USER }}
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          TAG="$(git rev-parse --short=7 HEAD)"
+          echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
+          docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$TAG"
+          docker push "$IMAGE:latest"
+          docker logout "$REGISTRY"
+          # The build runs on a Docker host: keep only :latest there, the commit tag is in the registry.
+          docker image rm "$IMAGE:$TAG" > /dev/null
+
+      # Runs even if a step above failed. Only build leftovers are removed:
+      # other stacks' images, containers, volumes and networks are not touched.
+      - name: Clean up
+        if: always()
+        run: |
+          df -h / | tail -n 1 | awk '{print "Disk before: " $3 " used, " $4 " free"}'
+          # gfiles images left untagged by the new build
+          docker image prune -f
+          # BuildKit build cache (layers, go module and compile caches)
+          docker builder prune -af
+          # images used only while building: the Go build stage
+          for img in $(sed -n 's/^FROM \([^ ]*\) AS build.*/\1/p' Dockerfile); do
+            docker image rm "$img" >/dev/null 2>&1 && echo "Removed $img" || true
+          done
+          df -h / | tail -n 1 | awk '{print "Disk after:  " $3 " used, " $4 " free"}'

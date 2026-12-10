@@ -97,19 +97,16 @@ docker compose up -d
 The image is built straight from the git repository (`GFILES_SOURCE`, default: this repo on GitHub, `main`), so the
 folder needs no source code. Update with `docker compose up -d --build`. The Docker host needs `git` for that.
 
-**Forgejo pipeline.** [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) runs manually only:
-Actions → build-and-deploy → Run workflow (pushing to `main` does not deploy). The Forgejo runner lives on the Docker host
-and uses that machine's Docker socket. The stack folder is `STACK_DIR` at the top of the workflow
-(`/linux-all/selfhosted/docker/gfiles`); its `.env` is written by hand. The job:
+**Forgejo pipeline.** [.forgejo/workflows/build.yml](.forgejo/workflows/build.yml) runs manually only
+(Actions → build → Run workflow). It builds the image and pushes it to the Forgejo registry as
+`git.home.delosss.net/kamil/gfiles:<short commit hash>` and `:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`),
+then cleans up the build leftovers on the runner host: untagged old images, the build cache and the Go build image.
+This repo only builds the image.
 
-1. checks that `.env` is there and has a password, and replaces the folder's `docker-compose.yml` with the repository's;
-2. builds the image from the commit it runs on;
-3. runs `docker compose up -d` in the stack folder and waits for the container to become healthy.
-4. cleans up, even after a failure: untagged old images, the whole build cache, the Go build image and the helper
-   `docker:cli` image (other stacks' images, containers, volumes and networks are left alone).
-
-No registry, SSH, secrets or Forgejo variables are involved. Edit `docker-compose.yml` in the repository: the copy in
-the stack folder is overwritten on every deploy.
+The home server's deploy lives in the [docker](https://git.home.delosss.net/kamil/docker) repo, stack
+`proxmox/docker-vm-2/gfiles`: its deploy pulls `:latest`, recreates the container and removes the old image. The stack
+folder on the server is `/linux-all/selfhosted/docker/gfiles`; its `.env` is written by hand and stays there. Pin or
+roll back with `GFILES_TAG=<short commit hash>` in that `.env`, then deploy.
 
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).

@@ -3,8 +3,8 @@
 # the git repository (GFILES_SOURCE), no checkout needed. Rebuild with
 # `docker compose up -d --build`.
 #
-# The Forgejo deploy uses the folder /linux-all/selfhosted/docker/gfiles: it replaces
-# this file there, builds the image from the commit it runs on and runs compose there.
+# The home server does not use this file: it runs the image from the Forgejo registry,
+# deployed by the docker repo (stack proxmox/docker-vm-2/gfiles).
 name: gfiles
 
 services:
