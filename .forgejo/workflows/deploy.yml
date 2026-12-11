@@ -1,0 +1,81 @@
+# Deploy only gfiles to one server, e.g. right after the build workflow: pull the
+# image the stack points to (:latest unless GFILES_TAG pins it), recreate the
+# container, wait until it is healthy and remove the old image. Nothing else on
+# the server is touched.
+#
+# The stack itself (compose file and .env in /linux-all/selfhosted/docker/gfiles)
+# belongs to the docker repo and is deployed from there; this workflow only uses it.
+#
+# SSH: as root, with the key and ~/.ssh of the VM the runner runs on
+# (/root/.ssh must be in valid_volumes of the runner's config.yml).
+name: deploy
+
+# Manual only: Actions → deploy → Run workflow, then enter the server.
+on:
+  workflow_dispatch:
+    inputs:
+      server:
+        description: Target server IP address or SSH host name
+        type: string
+        required: true
+
+jobs:
+  deploy:
+    runs-on: docker
+    container:
+      image: ghcr.io/catthehacker/ubuntu:act-24.04
+      volumes:
+        - /root/.ssh:/runner-ssh:ro
+    steps:
+      - name: Deploy gfiles
+        shell: bash
+        env:
+          DEPLOY_SERVER: ${{ inputs.server }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$DEPLOY_SERVER" =~ ^([A-Za-z0-9][A-Za-z0-9._-]{0,252}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)$ ]]; then
+            echo "Enter a host name or IP address without a user, scheme, or port." >&2
+            exit 1
+          fi
+
+          install -d -m 700 ~/.ssh
+          cp -a /runner-ssh/. ~/.ssh/
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -- "root@$DEPLOY_SERVER" sh -s <<'REMOTE'
+          set -eu
+          stack=/linux-all/selfhosted/docker/gfiles
+          if [ ! -d "$stack" ]; then
+            echo "No $stack on this server: deploy the gfiles stack from the docker repo first." >&2
+            exit 1
+          fi
+          cd "$stack"
+          exec 9>.deploy.lock
+          flock -w 120 9
+
+          compose=
+          for file in compose.yaml compose.yml docker-compose.yaml docker-compose.yml; do
+            if [ -f "$file" ]; then
+              compose=$file
+              break
+            fi
+          done
+          if [ -z "$compose" ]; then
+            echo "No compose file in $stack: deploy the gfiles stack from the docker repo first." >&2
+            exit 1
+          fi
+          if [ ! -f .env ]; then
+            echo "Missing $stack/.env (see .env.example in the gfiles repo)." >&2
+            exit 1
+          fi
+
+          old=$(docker inspect -f '{{.Image}}' gfiles 2>/dev/null || true)
+          docker compose -f "$compose" config --quiet
+          docker compose -f "$compose" pull gfiles
+          docker compose -f "$compose" up -d --wait --wait-timeout 120 gfiles
+          docker compose -f "$compose" ps gfiles
+
+          new=$(docker inspect -f '{{.Image}}' gfiles)
+          if [ -n "$old" ] && [ "$old" != "$new" ]; then
+            docker image rm "$old" > /dev/null 2>&1 && echo "Removed the previous gfiles image" || true
+          fi
+          REMOTE

@@ -101,7 +101,12 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 (Actions → build → Run workflow). It builds the image and pushes it to the Forgejo registry as
 `git.home.delosss.net/kamil/gfiles:<short commit hash>` and `:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`),
 then cleans up the build leftovers on the runner host: untagged old images, the build cache and the Go build image.
-This repo only builds the image.
+
+[.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) (Actions → deploy → Run workflow, enter a server IP or
+SSH host name) rolls out only gfiles to that server, e.g. right after a build: over SSH as root it pulls the image the
+stack points to, recreates the container, waits until it is healthy and removes the previous image. It uses the stack
+the docker repo deployed (`/linux-all/selfhosted/docker/gfiles` with its compose file and `.env`) and touches nothing
+else.
 
 The home server's deploy lives in the [docker](https://git.home.delosss.net/kamil/docker) repo, stack
 `proxmox/docker-vm-2/gfiles`: its deploy pulls `:latest`, recreates the container and removes the old image. The stack

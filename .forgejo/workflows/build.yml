@@ -1,9 +1,8 @@
 # Build the gfiles image and push it to the Forgejo registry as
 # git.home.delosss.net/kamil/gfiles:<short commit hash> and :latest.
 #
-# This repo only builds the image. It is deployed by the docker repo
-# (stack proxmox/docker-vm-2/gfiles): its deploy pulls :latest, recreates the container and
-# removes the old image.
+# The stack is deployed by the docker repo (stack proxmox/docker-vm-2/gfiles). To roll out
+# just gfiles after a build, run the deploy workflow of this repo with the server name.
 #
 # Secrets: REGISTRY_USER and REGISTRY_TOKEN (a token with write:package), as in radicale-ui.
 name: build
