@@ -1148,12 +1148,11 @@ function openNewMenu(anchor, here) {
   if (S.readOnly) return;
   const dir = S.route.view === 'drive' ? S.route.path : '/';
   const items = [
+    { label: 'New file', icon: 'newFile', fn: () => newFile(dir) },
     { label: 'New folder', icon: 'newFolder', kbd: isMac ? '⌥C' : 'Alt+C', fn: () => newFolder(dir) },
     '-',
     { label: 'File upload', icon: 'upload', kbd: isMac ? '⌥U' : 'Alt+U', fn: () => pickFiles(dir, false) },
     { label: 'Folder upload', icon: 'folderUpload', kbd: isMac ? '⌥I' : 'Alt+I', fn: () => pickFiles(dir, true) },
-    '-',
-    { label: 'New file', icon: 'newFile', fn: () => newFile(dir) },
   ];
   if (S.clipboard && S.route.view === 'drive') items.push('-', { label: `Paste (${objects(S.clipboard.paths.length)})`, icon: 'paste', kbd: isMac ? '⌘V' : 'Ctrl+V', fn: paste });
   if (here) items.push('-', { label: 'Download folder', icon: 'download', fn: () => download([{ path: dir, isDir: true }]) });
