@@ -97,8 +97,9 @@ docker compose up -d
 The image is built straight from the git repository (`GFILES_SOURCE`, default: this repo on GitHub, `main`), so the
 folder needs no source code. Update with `docker compose up -d --build`. The Docker host needs `git` for that.
 
-**Forgejo pipeline.** [.forgejo/workflows/build.yml](.forgejo/workflows/build.yml) runs manually only
-(Actions → build → Run workflow). It builds the image and pushes it to the Forgejo registry as
+**Forgejo pipeline.** [.forgejo/workflows/build.yml](.forgejo/workflows/build.yml) runs on every push to `main`
+(pushes that only touch docs, `.env.example` or the deploy workflow are skipped) and by hand (Actions → build → Run
+workflow). It never deploys. It builds the image and pushes it to the Forgejo registry as
 `git.home.delosss.net/kamil/gfiles:<short commit hash>` and `:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`),
 then cleans up the build leftovers on the runner host: untagged old images, the build cache and the Go build image.
 

@@ -7,8 +7,15 @@
 # Secrets: REGISTRY_USER and REGISTRY_TOKEN (a token with write:package), as in radicale-ui.
 name: build
 
-# Manual only: Actions → build → Run workflow.
+# On every push to main (changes to docs or to the deploy workflow alone don't
+# rebuild), or by hand: Actions → build → Run workflow. Never deploys.
 on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - '.env.example'
+      - '.forgejo/workflows/deploy.yml'
   workflow_dispatch:
 
 env:
