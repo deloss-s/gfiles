@@ -1,5 +1,5 @@
 # Deploy only gfiles to one server, e.g. right after the build workflow: pull the
-# image the stack points to (:latest unless GFILES_TAG pins it), recreate the
+# :latest image, recreate the
 # container, wait until it is healthy and remove the old image. Nothing else on
 # the server is touched.
 #

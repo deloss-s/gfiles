@@ -100,8 +100,9 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 **Forgejo pipeline.** [.forgejo/workflows/build.yml](.forgejo/workflows/build.yml) runs on every push to `main`
 (pushes that only touch docs, `.env.example` or the deploy workflow are skipped) and by hand (Actions → build → Run
 workflow). It never deploys. It builds the image and pushes it to the Forgejo registry as
-`git.home.delosss.net/kamil/gfiles:<short commit hash>` and `:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`),
-then cleans up the build leftovers on the runner host: untagged old images, the build cache and the Go build image.
+`git.home.delosss.net/kamil/gfiles:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`), deletes every other tag of the
+image from the registry, then leaves only the new image on the runner host: old images, test and build leftovers, the
+build cache and the base images of the build are removed.
 
 [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) (Actions → deploy → Run workflow, enter a server IP or
 SSH host name) rolls out only gfiles to that server, e.g. right after a build: over SSH as root it pulls the image the
@@ -111,8 +112,8 @@ else.
 
 The home server's deploy lives in the [docker](https://git.home.delosss.net/kamil/docker) repo, stack
 `proxmox/docker-vm-2/gfiles`: its deploy pulls `:latest`, recreates the container and removes the old image. The stack
-folder on the server is `/linux-all/selfhosted/docker/gfiles`; its `.env` is written by hand and stays there. Pin or
-roll back with `GFILES_TAG=<short commit hash>` in that `.env`, then deploy.
+folder on the server is `/linux-all/selfhosted/docker/gfiles`; its `.env` is written by hand and stays there. Only
+`:latest` exists, so there is no rollback to an older build.
 
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).
