@@ -10,14 +10,31 @@
 # (/root/.ssh must be in valid_volumes of the runner's config.yml).
 name: deploy
 
-# Manual only: Actions → deploy → Run workflow, then enter the server.
+# Manual only: Actions → deploy → Run workflow, then pick the server (a Host of the runner's
+# ssh config; user, address, port and key come from there; a server not in known_hosts yet
+# is accepted, one whose key there differs is refused).
 on:
   workflow_dispatch:
     inputs:
+      # the Hosts of /root/.ssh/config on the runner's host (Forgejo cannot read that file for
+      # the form: a new server there gets a line here too)
       server:
-        description: Target server IP address or SSH host name
-        type: string
+        description: Server (a Host of the runner's ssh config)
+        type: choice
         required: true
+        default: 10.0.0.101
+        options:
+          - 10.0.0.100
+          - 10.0.0.101
+          - 10.0.0.102
+          - 10.0.0.103
+          - proxmox-ml-docker-vm-1
+          - proxmox-ml-docker-vm-2
+          - ru.net.delosss.net
+          - de.net.delosss.net
+          - se.net.delosss.net
+          - lv.net.delosss.net
+          - nl.net.delosss.net
 
 jobs:
   deploy:
@@ -33,15 +50,21 @@ jobs:
           DEPLOY_SERVER: ${{ inputs.server }}
         run: |
           set -euo pipefail
-          if [[ ! "$DEPLOY_SERVER" =~ ^([A-Za-z0-9][A-Za-z0-9._-]{0,252}|[0-9A-Fa-f:]*:[0-9A-Fa-f:]+)$ ]]; then
-            echo "Enter a host name or IP address without a user, scheme, or port." >&2
-            exit 1
-          fi
-
+          # the server is a Host of /root/.ssh/config on the runner's host; user, address, port
+          # and key come from there
           install -d -m 700 ~/.ssh
           cp -a /runner-ssh/. ~/.ssh/
+          host="$DEPLOY_SERVER"
+          host="${host#"${host%%[![:space:]]*}"}"; host="${host%"${host##*[![:space:]]}"}"
+          known="$(awk 'tolower($1) == "host" { for (i = 2; i <= NF; i++) if ($i !~ /[*?!]/) print $i }' ~/.ssh/config 2>/dev/null | sort -u)"
+          if ! grep -qxF -- "$host" <<<"$known"; then
+            echo "'$DEPLOY_SERVER' is not a Host of /root/.ssh/config on the runner's host. Hosts there:" >&2
+            sed 's/^/  /' <<<"$known" >&2
+            exit 1
+          fi
+          echo "Server: $host = $(ssh -F ~/.ssh/config -T -G -- "$host" </dev/null | awk '$1 == "user" { u = $2 } $1 == "hostname" { h = $2 } $1 == "port" { p = $2 } END { print u "@" h ":" p }')"
 
-          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10 -- "root@$DEPLOY_SERVER" sh -s <<'REMOTE'
+          ssh -F ~/.ssh/config -T -o BatchMode=yes -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10 -- "$host" sh -s <<'REMOTE'
           set -eu
           stack=/linux-all/selfhosted/docker/gfiles
           if [ ! -d "$stack" ]; then
