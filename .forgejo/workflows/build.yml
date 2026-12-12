@@ -60,18 +60,26 @@ jobs:
           # The build runs on a Docker host: keep only :latest there, the commit tag is in the registry.
           docker image rm "$IMAGE:$TAG" > /dev/null
 
-      # Runs even if a step above failed. Only build leftovers are removed:
-      # other stacks' images, containers, volumes and networks are not touched.
+      # Runs even if a step above failed. Leaves only this project's new :latest
+      # image; containers, volumes and other projects' tagged images are not touched.
       - name: Clean up
         if: always()
         run: |
+          repo="${IMAGE%:latest}"
           df -h / | tail -n 1 | awk '{print "Disk before: " $3 " used, " $4 " free"}'
-          # gfiles images left untagged by the new build
+          # Other tags of this image (commit hashes, older builds).
+          docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" | while read -r ref; do
+            if [ "$ref" != "$repo:latest" ] && docker image rm "$ref" >/dev/null 2>&1; then echo "Removed $ref"; fi
+          done
+          # The previous :latest and the test stage, both left untagged.
           docker image prune -f
-          # BuildKit build cache (layers, go module and compile caches)
+          # BuildKit cache of every stage.
           docker builder prune -af
-          # images used only while building: the Go build stage
-          for img in $(sed -n 's/^FROM \([^ ]*\) AS build.*/\1/p' Dockerfile); do
+          # Base images of the build stages; FROM lines naming an earlier stage are skipped.
+          stages=$(sed -n 's/^FROM .* AS \([^ ]*\).*/\1/Ip' Dockerfile)
+          for img in $(sed -n 's/^FROM \([^ ]*\).*/\1/Ip' Dockerfile | sort -u); do
+            printf '%s\n' $stages | grep -qxF "$img" && continue
             docker image rm "$img" >/dev/null 2>&1 && echo "Removed $img" || true
           done
+          docker image ls "$repo"
           df -h / | tail -n 1 | awk '{print "Disk after:  " $3 " used, " $4 " free"}'
