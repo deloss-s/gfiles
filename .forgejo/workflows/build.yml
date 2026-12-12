@@ -1,5 +1,5 @@
 # Build the gfiles image and push it to the Forgejo registry as
-# git.home.delosss.net/kamil/gfiles:<short commit hash> and :latest.
+# git.home.delosss.net/kamil/gfiles:latest, the only tag kept there.
 #
 # The stack is deployed by the docker repo (stack proxmox/docker-vm-2/gfiles). To roll out
 # just gfiles after a build, run the deploy workflow of this repo with the server name.
@@ -51,14 +51,36 @@ jobs:
           REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
         run: |
           set -eu
-          TAG="$(git rev-parse --short=7 HEAD)"
           echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-          docker build -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
-          docker push "$IMAGE:$TAG"
+          docker build -t "$IMAGE:latest" .
           docker push "$IMAGE:latest"
           docker logout "$REGISTRY"
-          # The build runs on a Docker host: keep only :latest there, the commit tag is in the registry.
-          docker image rm "$IMAGE:$TAG" > /dev/null
+
+      # The registry keeps only :latest of this image: every other tag is deleted.
+      # Digest entries (sha256:...) belong to tags and are left to the registry.
+      - name: Prune registry
+        env:
+          REGISTRY_TOKEN: ${{ secrets.REGISTRY_TOKEN }}
+        run: |
+          set -eu
+          repo="${IMAGE%:latest}"
+          host="${repo%%/*}"; path="${repo#*/}"; owner="${path%%/*}"; name="${path#*/}"
+          api="https://$host/api/v1/packages/$owner"
+          auth="Authorization: token $REGISTRY_TOKEN"
+          old=""
+          page=1
+          while :; do
+            json=$(curl -fsS -H "$auth" "$api?type=container&q=$name&limit=50&page=$page")
+            [ "$(printf '%s' "$json" | jq length)" -gt 0 ] || break
+            old="$old $(printf '%s' "$json" | jq -r --arg n "$name" \
+              '.[] | select(.name == $n and .version != "latest" and (.version | startswith("sha256:") | not)) | .version')"
+            page=$((page + 1))
+          done
+          for version in $old; do
+            curl -fsS -X DELETE -H "$auth" "$api/container/$name/$version" && echo "Deleted $name:$version"
+          done
+          echo "Registry tags of $name: $(curl -fsS -H "$auth" "$api?type=container&q=$name&limit=50" \
+            | jq -r --arg n "$name" '[.[] | select(.name == $n) | .version | select(startswith("sha256:") | not)] | join(" ")')"
 
       # Runs even if a step above failed. Leaves only this project's new :latest
       # image; containers, volumes and other projects' tagged images are not touched.
