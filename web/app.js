@@ -301,7 +301,7 @@ function boot() {
       <div class="search-wrap">
         <form class="search" role="search">
           <button class="icon-btn" type="submit" title="Search">${icon('search')}</button>
-          <input type="text" placeholder="Search in ${esc(S.user ? 'Drive' : 'Drive')}" enterkeyhint="search" autocomplete="off" spellcheck="false">
+          <input type="text" placeholder="Search in Drive" enterkeyhint="search" autocomplete="off" spellcheck="false">
           <button class="icon-btn clear hidden" type="button" title="Clear search">${icon('close')}</button>
           <button class="icon-btn" type="button" data-a="search-options" title="Search options">${icon('tune')}</button>
         </form>
@@ -365,7 +365,7 @@ function searchHash(s) {
 const hasSearch = s => !!(s.q || s.type || s.days || s.size);
 
 // Builds the API url; the query also understands type:, ext: and in: tokens.
-function searchApi(s, limit = 300) {
+function searchApi(s, limit = 5000) {
   const p = new URLSearchParams();
   const q = (s.q || '').replace(/(^|\s)(type|ext|in):(\S+)/gi, (m, sp, k, v) => {
     k = k.toLowerCase();
@@ -488,6 +488,8 @@ function renderHead() {
     html = `<span class="title">${VIEWS[r.view].title}</span>`;
   }
   el.classList.toggle('path', r.view === 'drive');
+  const si = $('.search input');
+  if (si) { const sc = searchScope(); si.placeholder = sc ? `Search in “${basename(sc)}”` : 'Search in Drive'; }
   el.innerHTML = html;
   document.title = (r.view === 'drive' ? (r.path === '/' ? rootName() : basename(r.path)) : VIEWS[r.view].title) + ' – GFiles';
   $$('.view-toggle button').forEach(b => b.classList.toggle('on', b.dataset.layout === S.layout));
@@ -1036,10 +1038,18 @@ function bindShell() {
 function doSearch(q) {
   q = q.trim();
   closeSuggest();
-  const base = S.route.view === 'search' ? S.route.s : {};
+  // A new search starts in the open folder and goes through everything below it.
+  const base = S.route.view === 'search' ? S.route.s : { in: searchScope() };
   if (!q && !hasSearch({ ...base, q: '' })) return exitSearch();
   location.hash = searchHash({ ...base, q });
 }
+// The folder a new search covers ('' = all of My Drive).
+function searchScope() {
+  if (S.share) return '';
+  const p = S.route.view === 'drive' ? S.route.path : '';
+  return p && p !== '/' ? p : '';
+}
+
 function exitSearch() { if (S.route.view === 'search') location.hash = driveHash(S.lastDrivePath); }
 
 let suggestSeq = 0, suggestTimer, suggestItems = [];
@@ -1051,7 +1061,7 @@ function suggest(q) {
   const seq = ++suggestSeq;
   suggestTimer = setTimeout(async () => {
     let d;
-    try { d = await api('GET', searchApi({ q }, 8)); } catch { return; }
+    try { d = await api('GET', searchApi({ q, in: S.route.view === 'search' ? S.route.s.in : searchScope() }, 8)); } catch { return; }
     if (seq !== suggestSeq) return;
     suggestItems = d.items || [];
     const box = $('.suggest');

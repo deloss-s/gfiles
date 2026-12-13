@@ -292,10 +292,14 @@ func (a *App) handleSearch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	sq := SearchQuery{In: in, Limit: 300}
-	if l, err := strconv.Atoi(qv.Get("limit")); err == nil && l > 0 && l <= 2000 {
+	if l, err := strconv.Atoi(qv.Get("limit")); err == nil && l > 0 && l <= 20000 {
 		sq.Limit = l
 	}
-	sq.Terms = strings.Fields(lowerName(qv.Get("q")))
+	// Exact search: the whole query is one case-insensitive substring of the name
+	// (spaces included), not separate words in any order.
+	if q := strings.TrimSpace(lowerName(qv.Get("q"))); q != "" {
+		sq.Terms = []string{q}
+	}
 	if t := strings.TrimSpace(qv.Get("type")); t != "" {
 		sq.Types = map[string]bool{}
 		for _, x := range strings.Split(t, ",") {
