@@ -28,7 +28,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - The whole storage is indexed at startup (in parallel) and once a day (`GFILES_INDEX_INTERVAL`); changes made through GFiles or outside of it are picked up on the fly
 - Previews in the grid for photos and videos (a frame grabbed with ffmpeg, cached)
 - Exact folder sizes in the list, counted like `du --apparent-size` (a hard-linked file counts once); disk usage meter like `df` with index status in the sidebar (hover it to see when the last index ran)
-- Fast indexed search: partial names (several words in any order), suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
+- Fast indexed search: exact, case-insensitive part of the name (the whole query, spaces included), from the open folder down through everything below it, suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
 - "Starred" in the sidebar: a view of starred folders plus a collapsible list of them, reordered by drag & drop
 - Office files in the browser through [ONLYOFFICE Docs](https://www.onlyoffice.com/docs) (optional): Word, Excel and PowerPoint formats and PDF open in an editor inside GFiles and are saved back in place; co-editing; works through share links too (view-only or editable)
 - Share links for people without an account: view & download only, or edit too (upload, new folder, rename, move, delete to trash); optional expiry (an hour, a day, a week, a month or a date); QR code for every link (downloadable as PNG); a "Share links" section to manage them; shared items get a link icon in the list
