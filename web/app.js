@@ -128,7 +128,7 @@ function fmtSize(n) {
   const u = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   let i = 0;
   while (n >= 1024 && i < u.length - 1) { n /= 1024; i++; }
-  return (i === 0 ? n : n < 10 ? n.toFixed(1) : Math.round(n)).toString() + ' ' + u[i];
+  return (i === 0 ? n : n < 100 ? n.toFixed(1) : Math.round(n)).toString() + ' ' + u[i];
 }
 const dfTime = new Intl.DateTimeFormat('en', { hour: '2-digit', minute: '2-digit' });
 const dfDay = new Intl.DateTimeFormat('en', { day: 'numeric', month: 'short' });
