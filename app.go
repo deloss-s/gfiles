@@ -36,6 +36,8 @@ type App struct {
 	stickyMu sync.Mutex
 	sticky   map[string]bool
 
+	jobs jobList
+
 	sharesMu sync.Mutex
 	shares   []*Share
 }
@@ -64,6 +66,8 @@ func NewApp(cfg *Config) (*App, error) {
 	}
 	a.loadPins()
 	a.loadSticky()
+	a.jobs.slot = make(chan struct{}, maxJobs)
+	a.cleanJobTemps()
 	a.loadShares()
 	a.idx = NewIndex(cfg.Root, cfg.IndexInterval)
 	return a, nil
@@ -83,6 +87,8 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/search", a.requireAuth(a.handleSearch))
 	mux.HandleFunc("GET /api/recent", a.requireAuth(a.handleRecent))
 	mux.HandleFunc("GET /api/pins", a.requireAuth(a.handlePins))
+	mux.HandleFunc("GET /api/jobs", a.requireAuth(a.handleJobs))
+	mux.HandleFunc("GET /api/perms", a.requireAuth(a.handlePerms))
 	mux.HandleFunc("GET /api/trash", a.requireAuth(a.handleTrashList))
 
 	mux.HandleFunc("POST /api/mkdir", a.requireWrite(a.handleMkdir))
@@ -95,6 +101,10 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/pin", a.requireWrite(a.handlePin))
 	mux.HandleFunc("POST /api/sticky", a.requireWrite(a.handleSticky))
 	mux.HandleFunc("POST /api/pins/order", a.requireWrite(a.handlePinsOrder))
+	mux.HandleFunc("POST /api/archive/create", a.requireWrite(a.handleCompress))
+	mux.HandleFunc("POST /api/archive/extract", a.requireWrite(a.handleExtract))
+	mux.HandleFunc("POST /api/jobs/cancel", a.requireWrite(a.handleJobCancel))
+	mux.HandleFunc("POST /api/perms", a.requireWrite(a.handlePermsSet))
 	mux.HandleFunc("POST /api/trash/restore", a.requireWrite(a.handleTrashRestore))
 	mux.HandleFunc("POST /api/trash/delete", a.requireWrite(a.handleTrashDelete))
 	mux.HandleFunc("POST /api/trash/empty", a.requireWrite(a.handleTrashEmpty))

@@ -9,8 +9,8 @@ RUN CGO_ENABLED=0 go vet ./... && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.commit=${COMMIT}" -o /out/gfiles .
 
 FROM alpine:3.22
-# ffmpeg: video previews in the grid
-RUN apk add --no-cache ca-certificates tzdata wget ffmpeg && mkdir -p /data
+# ffmpeg: video previews in the grid; libarchive-tools: bsdtar for archives
+RUN apk add --no-cache ca-certificates tzdata wget ffmpeg libarchive-tools && mkdir -p /data
 COPY --from=build /out/gfiles /usr/local/bin/gfiles
 ENV GFILES_ROOT=/data \
     GFILES_ADDR=:13000

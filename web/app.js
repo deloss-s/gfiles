@@ -60,6 +60,8 @@ const ICONS = {
   link: 'M3.9 12c0-1.71 1.39-3.1 3.1-3.1h4V7H7c-2.76 0-5 2.24-5 5s2.24 5 5 5h4v-1.9H7c-1.71 0-3.1-1.39-3.1-3.1zM8 13h8v-2H8v2zm9-6h-4v1.9h4c1.71 0 3.1 1.39 3.1 3.1s-1.39 3.1-3.1 3.1h-4V17h4c2.76 0 5-2.24 5-5s-2.24-5-5-5z',
   play: 'M8 5v14l11-7z',
   wrap: 'M4 19h6v-2H4v2zM20 5H4v2h16V5zm-3 6H4v2h13.25c1.1 0 2 .9 2 2s-.9 2-2 2H15v-2l-3 3 3 3v-2h2c2.21 0 4-1.79 4-4s-1.79-4-4-4z',
+  unarchive: 'M20.55 5.22l-1.39-1.68C18.88 3.21 18.47 3 18 3H6c-.47 0-.88.21-1.15.55L3.46 5.22C3.17 5.57 3 6.01 3 6.5V19c0 1.1.89 2 2 2h14c1.1 0 2-.9 2-2V6.5c0-.49-.17-.93-.45-1.28zM12 9.5l5.5 5.5H14v2h-4v-2H6.5L12 9.5zM5.12 5l.82-1h12l.93 1H5.12z',
+  lock: 'M18 8h-1V6c0-2.76-2.24-5-5-5S7 3.24 7 6v2H6c-1.1 0-2 .9-2 2v10c0 1.1.9 2 2 2h12c1.1 0 2-.9 2-2V10c0-1.1-.9-2-2-2zm-6 9c-1.1 0-2-.9-2-2s.9-2 2-2 2 .9 2 2-.9 2-2 2zm3.1-9H8.9V6c0-1.71 1.39-3.1 3.1-3.1 1.71 0 3.1 1.39 3.1 3.1v2z',
   eye: 'M12 4.5C7 4.5 2.73 7.61 1 12c1.73 4.39 6 7.5 11 7.5s9.27-3.11 11-7.5c-1.73-4.39-6-7.5-11-7.5zM12 17c-2.76 0-5-2.24-5-5s2.24-5 5-5 5 2.24 5 5-2.24 5-5 5zm0-8c-1.66 0-3 1.34-3 3s1.34 3 3 3 3-1.34 3-3-1.34-3-3-3z',
   paste: 'M19 2h-4.18C14.4.84 13.3 0 12 0c-1.3 0-2.4.84-2.82 2H5c-1.1 0-2 .9-2 2v16c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V4c0-1.1-.9-2-2-2zm-7 0c.55 0 1 .45 1 1s-.45 1-1 1-1-.45-1-1 .45-1 1-1zm7 18H5V4h2v3h10V4h2v16z',
   filter: 'M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z',
@@ -200,7 +202,7 @@ async function init() {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
     const d = await me.json();
-    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null, videoThumbs: !!d.videoThumbs, version: d.version || '' });
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null, videoThumbs: !!d.videoThumbs, version: d.version || '', archives: !!d.archives });
     boot();
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
@@ -333,6 +335,7 @@ function boot() {
   route();
   loadUsage();
   loadPins();
+  jobs.resume();
 }
 
 // ---------- routing ----------
@@ -1388,6 +1391,11 @@ function openItemMenu(anchor) {
     if (owner && !ro) items.push({ label: allSticky ? 'Unpin' : 'Pin', icon: 'pin', kbd: 'P', fn: () => stickPaths(sel.map(i => i.path), !allSticky) });
     if (owner && !ro && one) items.push({ label: one.shared ? 'Manage share link' : 'Create share link', icon: 'link', fn: () => shareDialog(one) });
     if (owner) items.push({ label: 'Copy path', icon: 'copy', fn: () => copyText(sel.map(s => s.path).join('\n')) });
+    if (owner && !ro && S.archives) {
+      items.push({ label: 'Compress', icon: 'archive', fn: () => compressDialog(sel) });
+      if (one && !one.isDir && ARCHIVE_RE.test(one.name)) items.push({ label: 'Extract', icon: 'unarchive', fn: () => extractDialog(one) });
+    }
+    if (owner && !ro && one) items.push({ label: 'Permissions', icon: 'lock', fn: () => permsDialog(one) });
     if (!S.multi && S.list.length > 1) items.push({ label: 'Multiple select', icon: 'checklist', fn: startMulti });
     if (!ro) items.push('-', { label: 'Move to trash', icon: 'trash', kbd: 'Delete', fn: () => trash(sel) });
   }
@@ -1827,6 +1835,267 @@ const uploads = (() => {
   }
   return { add, active };
 })();
+
+// ---------- background jobs: compress, extract, recursive permissions ----------
+const jobs = (() => {
+  const VERB = { compress: ['Compressing', 'Compressed'], extract: ['Extracting', 'Extracted'], perms: ['Changing permissions', 'Permissions changed'] };
+  const ICON = { compress: 'archive', extract: 'unarchive', perms: 'lock' };
+  const shown = new Map(); // id -> last known state of the jobs in the panel
+  let el = null, collapsed = false, timer = 0;
+  const live = j => j.state === 'queued' || j.state === 'running';
+
+  function add(j) { shown.set(j.id, j); collapsed = false; draw(); poll(400); }
+  function poll(ms) { clearTimeout(timer); timer = setTimeout(tick, ms); }
+  // After a page reload: pick up what is still running.
+  async function resume() {
+    try { (await api('GET', '/api/jobs')).jobs.filter(live).forEach(j => shown.set(j.id, j)); } catch { return; }
+    if (shown.size) { draw(); poll(700); }
+  }
+  async function tick() {
+    let list;
+    try { list = (await api('GET', '/api/jobs')).jobs; } catch { if (S.user) poll(3000); return; }
+    const now = new Map(list.map(j => [j.id, j]));
+    let finished = false;
+    for (const [id, old] of shown) {
+      if (!live(old)) continue;
+      const j = now.get(id) || { ...old, state: 'error', error: 'Interrupted: the server was restarted' };
+      shown.set(id, j);
+      if (!live(j)) {
+        finished = true;
+        if (j.needPassword) askPassword(j);
+      }
+    }
+    draw();
+    if (finished) { if (S.route.view !== 'trash') reload(); loadUsage(); }
+    if ([...shown.values()].some(live)) poll(700);
+  }
+  async function askPassword(j) {
+    const pw = await dialog(`<form class="dialog"><h2>Password needed</h2><p>“${esc(j.name)}” is protected with a password.</p>
+      <input class="field" type="password" autocomplete="off" placeholder="Archive password">
+      <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Extract</button></div></form>`,
+    (d, done) => {
+      $('input', d).focus();
+      $('[data-x]', d).onclick = () => done(null);
+      d.onsubmit = e => { e.preventDefault(); done($('input', d).value || null); };
+    });
+    if (!pw) return;
+    shown.delete(j.id);
+    extract(j.path, j.here, pw);
+  }
+  function sub(j) {
+    if (j.state === 'queued') return 'Waiting…';
+    if (j.state === 'cancelled') return 'Cancelled';
+    if (j.state === 'error') return j.error;
+    if (j.state === 'done') return VERB[j.kind][1] + (j.skipped ? `, ${j.skipped} unreadable ${plural(j.skipped, 'item', 'items')} skipped` : '');
+    if (!j.total) return VERB[j.kind][0] + '…';
+    const f = j.unit === 'bytes' ? fmtSize : num;
+    return `${VERB[j.kind][0]} · ${Math.round(share(j) * 100)}% · ${f(Math.min(j.done, j.total))} of ${f(j.total)}`;
+  }
+  const share = j => (j.total ? Math.min(1, j.done / j.total) : 0);
+  function close() {
+    for (const [id, j] of shown) if (!live(j)) shown.delete(id);
+    draw();
+  }
+  function draw() {
+    if (!shown.size) { el?.remove(); el = null; return; }
+    if (!el?.isConnected) {
+      el = document.createElement('div');
+      el.className = 'uploads jobs';
+      document.body.appendChild(el);
+      el.addEventListener('click', e => {
+        const a = e.target.closest('[data-j]');
+        if (!a) return;
+        const j = shown.get(a.closest('[data-id]')?.dataset.id);
+        if (a.dataset.j === 'toggle') { collapsed = !collapsed; draw(); }
+        else if (a.dataset.j === 'close') close();
+        else if (a.dataset.j === 'cancel') api('POST', '/api/jobs/cancel', { id: j.id }).then(() => poll(100)).catch(err => toast(err.message));
+        else if (a.dataset.j === 'password') askPassword(j);
+        else if (a.dataset.j === 'open') location.hash = driveHash(j.dir);
+      });
+    }
+    const list = [...shown.values()], act = list.filter(live).length;
+    const errs = list.filter(j => j.state === 'error').length;
+    const title = act ? `${act} ${plural(act, 'task', 'tasks')} running` : errs ? `Finished, ${errs} failed` : 'Finished';
+    el.innerHTML = `
+      <div class="u-head"><span>${title}</span>
+        <button class="icon-btn" data-j="toggle" title="${collapsed ? 'Expand' : 'Minimize'}">${icon('dropdown', '', collapsed ? 'transform:rotate(180deg)' : '')}</button>
+        ${act ? '' : `<button class="icon-btn" data-j="close" title="Close">${icon('close')}</button>`}</div>
+      ${collapsed ? '' : `<div class="u-list">${list.slice().reverse().map(j => `
+        <div class="j-row ${j.state}" data-id="${j.id}">${icon(ICON[j.kind], 'sm')}
+          <div class="j-text" ${j.state === 'done' ? 'data-j="open"' : ''} title="${esc(j.name)}"><span class="nm">${esc(j.name)}</span><small>${esc(sub(j))}</small>
+          ${live(j) ? `<i class="j-bar ${j.total ? '' : 'wait'}"><b style="width:${(share(j) * 100).toFixed(1)}%"></b></i>` : ''}</div>
+          ${live(j) ? `<button class="icon-btn" data-j="cancel" title="Cancel">${icon('close', 'sm')}</button>`
+            : j.needPassword ? '<button class="btn text" data-j="password">Password</button>'
+            : j.state === 'done' ? `<span class="ok">${icon('check', 'sm')}</span>` : j.state === 'error' ? `<span class="err">${icon('error', 'sm')}</span>` : ''}
+        </div>`).join('')}</div>`}`;
+  }
+  async function start(url, body) {
+    try { const r = await api('POST', url, body); add(r.job || r); } catch (e) { toast(e.message); }
+  }
+  const extract = (path, here, password = '') => start('/api/archive/extract', { path, here, password });
+  return { add, resume, extract, compress: body => start('/api/archive/create', body) };
+})();
+
+// Same list as archiveExts in archive.go.
+const ARCHIVE_RE = /.\.(tar(\.(gz|bz2|xz|zst))?|t[gbx]z|tbz2|tzst|zip|7z|rar|iso|jar|apk|gz|bz2)$/i;
+const ARCHIVE_FORMATS = {
+  zip: ['ZIP', 'Opens everywhere'],
+  '7z': ['7Z', 'Smallest, but slow'],
+  'tar.gz': ['TAR.GZ', 'Usual for Linux'],
+  tar: ['TAR', 'No compression'],
+};
+const ARCHIVE_LEVELS = { store: 'None', fast: 'Fast', normal: 'Normal', best: 'Best' };
+const segmented = (name, opts, cur) => `<div class="seg">${Object.entries(opts).map(([v, l]) =>
+  `<label><input type="radio" name="${name}" value="${v}" ${v === cur ? 'checked' : ''}><span>${l}</span></label>`).join('')}</div>`;
+
+function compressDialog(items) {
+  const last = JSON.parse(localStorage.getItem('gf.archive') || '{}');
+  const fmt = ARCHIVE_FORMATS[last.format] ? last.format : 'zip', lvl = ARCHIVE_LEVELS[last.level] ? last.level : 'normal';
+  const one = items.length === 1 ? items[0] : null;
+  const dir = dirname(items[0].path);
+  const stem = one ? (one.isDir ? one.name : one.name.replace(/(.)\.[^.]*$/, '$1')) : dir === '/' ? 'Archive' : basename(dir);
+  const size = items.every(i => i.size >= 0) ? fmtSize(items.reduce((n, i) => n + i.size, 0)) : '';
+  dialog(`<form class="dialog tool"><h2>Compress</h2>
+    <p class="t-sub">${one ? `“${esc(one.name)}”` : objects(items.length)}${size ? ` · ${size}` : ''}</p>
+    <h3>Archive name</h3>
+    <div class="name-ext"><input class="field" name="stem" value="${esc(stem)}" spellcheck="false" autocomplete="off"><span></span></div>
+    <h3>Format</h3>
+    <div class="fmt-cards">${Object.entries(ARCHIVE_FORMATS).map(([v, [t, s]]) => `<label class="fmt"><input type="radio" name="format" value="${v}" ${v === fmt ? 'checked' : ''}><b>${t}</b><small>${s}</small></label>`).join('')}</div>
+    <div class="lvl"><h3>Compression</h3>${segmented('level', ARCHIVE_LEVELS, lvl)}
+      <p class="hint"></p></div>
+    <p class="t-dest">${icon('folder', 'xs')}<span>Saved to ${dir === '/' ? 'My Drive' : esc(dir)}</span></p>
+    <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Compress</button></div></form>`,
+  (d, done) => {
+    const HINT = { store: 'Only packs the files together: instant, good for photos and video.', fast: 'Quick, slightly bigger archive.', normal: 'Balance of speed and size.', best: 'Smallest archive, takes longer.' };
+    const sync = () => {
+      const f = d.format.value;
+      $('.name-ext span', d).textContent = '.' + f;
+      $('.lvl', d).classList.toggle('off', f === 'tar');
+      // gzip can't store without compressing: that is what plain TAR is for.
+      const none = $('[name=level][value=store]', d);
+      none.disabled = f === 'tar.gz';
+      if (none.disabled && none.checked) $('[name=level][value=fast]', d).checked = true;
+      $('.lvl .hint', d).textContent = HINT[d.level.value];
+    };
+    d.onchange = sync;
+    sync();
+    d.stem.focus();
+    d.stem.select();
+    $('[data-x]', d).onclick = () => done(null);
+    d.onsubmit = e => {
+      e.preventDefault();
+      const name = d.stem.value.trim();
+      if (!name) return d.stem.focus();
+      done({ name, format: d.format.value, level: d.level.value });
+    };
+  }).then(v => {
+    if (!v) return;
+    localStorage.setItem('gf.archive', JSON.stringify({ format: v.format, level: v.level }));
+    jobs.compress({ paths: items.map(i => i.path), ...v });
+  });
+}
+
+function extractDialog(it) {
+  // A single compressed file (dump.sql.gz): there is nothing to choose.
+  if (/\.(gz|bz2)$/i.test(it.name) && !/\.tar\.(gz|bz2)$/i.test(it.name)) return jobs.extract(it.path, true);
+  const stem = it.name.replace(/(\.tar)?\.[^.]+$/i, '');
+  const opt = (v, t, s, on) => `<label class="radio-card"><input type="radio" name="to" value="${v}" ${on ? 'checked' : ''}><span class="rc-dot"></span><span class="rc-text"><b>${t}</b><small>${s}</small></span></label>`;
+  dialog(`<form class="dialog tool"><h2>Extract</h2><p class="t-sub">“${esc(it.name)}” · ${fmtSize(it.size)}</p>
+    ${opt('folder', 'To a new folder', `“${esc(stem)}” next to the archive`, true)}
+    ${opt('here', 'Right here', 'The contents go straight to the folder with the archive')}
+    <p class="hint">Existing files are never overwritten: a number is added to the name.</p>
+    <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Extract</button></div></form>`,
+  (d, done) => {
+    $('[type=submit]', d).focus();
+    $('[data-x]', d).onclick = () => done(null);
+    d.onsubmit = e => { e.preventDefault(); done(d.to.value); };
+  }).then(v => { if (v) jobs.extract(it.path, v === 'here'); });
+}
+
+// ---------- permissions ----------
+const modeText = (m, isDir) => {
+  const tri = (b, sp, c) => (b & 4 ? 'r' : '-') + (b & 2 ? 'w' : '-') + (sp ? (b & 1 ? c : c.toUpperCase()) : b & 1 ? 'x' : '-');
+  return (isDir ? 'd' : '-') + tri(m >> 6 & 7, m & 0o4000, 's') + tri(m >> 3 & 7, m & 0o2000, 's') + tri(m & 7, m & 0o1000, 't');
+};
+const modeOct = m => m.toString(8).padStart(m > 0o777 ? 4 : 3, '0');
+
+async function permsDialog(it) {
+  let p;
+  try { p = await api('GET', `/api/perms?path=${enc(it.path)}`); } catch (e) { return toast(e.message); }
+  const dir = p.isDir;
+  let mode = parseInt(p.mode, 8);
+  const X = dir ? 'Enter' : 'Execute';
+  const presets = dir ? [[0o700, 'Private'], [0o755, 'Others can view'], [0o775, 'Group can edit'], [0o777, 'Everyone can edit']]
+    : [[0o600, 'Private'], [0o644, 'Others can view'], [0o664, 'Group can edit'], [0o666, 'Everyone can edit']];
+  const row = (label, sub, shift) => `<div class="p-who"><b>${label}</b><small>${sub}</small></div>` +
+    [[4, 'Read'], [2, 'Write'], [1, X]].map(([b, t]) => `<label class="p-bit"><input type="checkbox" data-bit="${b << shift}"><span>${icon('check', 'xs')}${t}</span></label>`).join('');
+  const check = (attr, t, s) => `<label class="p-check"><input type="checkbox" ${attr}><span><b>${t}</b><small>${s}</small></span></label>`;
+  const own = id => (id === 0 ? 'root' : `ID ${id}`);
+  dialog(`<form class="dialog tool perms"><h2>Permissions</h2><p class="t-sub">${typeIcon(it)}<span>${esc(it.name)}</span></p>
+    <div class="t-scroll">
+    <div class="p-mode"><code></code><input class="field" name="oct" inputmode="numeric" maxlength="4" autocomplete="off" aria-label="Octal mode"></div>
+    <div class="p-presets">${presets.map(([m, t]) => `<button type="button" class="chip" data-preset="${m}">${t}</button>`).join('')}</div>
+    <div class="p-grid">${row('Owner', own(p.uid), 6)}${row('Group', own(p.gid), 3)}${row('Others', 'everyone else', 0)}</div>
+    ${dir ? '' : check('data-exec', 'Executable', 'Allow running this file as a program (everyone who can read it)')}
+    ${dir ? check('name="rec"', 'Apply to everything inside', 'All files and folders, at any depth') +
+      `<div class="p-nested">${check('name="keepx" checked', 'Keep files as they are: executable or not', 'Otherwise “Enter” makes every file inside executable')}</div>` : ''}
+    <details><summary>Owner and special bits</summary>
+      <div class="p-owner"><label>Owner (UID)<input class="field" name="uid" inputmode="numeric" value="${p.uid}" ${p.canChown ? '' : 'disabled'}></label>
+        <label>Group (GID)<input class="field" name="gid" inputmode="numeric" value="${p.gid}" ${p.canChown ? '' : 'disabled'}></label></div>
+      ${p.canChown ? '' : '<p class="hint">Only root can change the owner, and GFiles doesn’t run as root.</p>'}
+      ${check('data-bit="2048"', 'setuid', dir ? 'No effect on folders' : 'The program runs as its owner')}
+      ${check('data-bit="1024"', 'setgid', dir ? 'New items inside get the group of this folder' : 'The program runs as its group')}
+      ${check('data-bit="512"', 'sticky', dir ? 'Inside, only the owner of an item can delete it' : 'No effect on files')}
+    </details></div>
+    <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Apply</button></div></form>`,
+  (d, done) => {
+    const exec = $('[data-exec]', d);
+    const sync = from => {
+      $$('[data-bit]', d).forEach(c => { c.checked = !!(mode & +c.dataset.bit); });
+      $$('[data-preset]', d).forEach(c => c.classList.toggle('sel', (mode & (dir ? 0o777 : 0o666)) === +c.dataset.preset));
+      $('code', d).textContent = modeText(mode, dir);
+      if (from !== d.oct) d.oct.value = modeOct(mode);
+      d.oct.classList.remove('bad');
+      if (exec) { exec.checked = !!(mode & 0o111); exec.indeterminate = false; }
+      if (dir) $('.p-nested', d).classList.toggle('off', !d.rec.checked);
+    };
+    d.oninput = e => {
+      const t = e.target;
+      if (t.dataset.bit) mode = t.checked ? mode | +t.dataset.bit : mode & ~+t.dataset.bit;
+      else if (t === exec) mode = t.checked ? mode | (mode & 0o444) >> 2 : mode & ~0o111;
+      else if (t === d.oct) {
+        if (!/^[0-7]{3,4}$/.test(t.value)) return t.classList.add('bad');
+        mode = parseInt(t.value, 8);
+      }
+      sync(t);
+    };
+    d.onclick = e => {
+      const b = e.target.closest('[data-preset]');
+      // A preset doesn't touch the special bits and whether a file is executable.
+      if (b) { const m = +b.dataset.preset; mode = mode & 0o7000 | m | (!dir && mode & 0o111 ? (m & 0o444) >> 2 : 0); sync(); }
+    };
+    sync();
+    $('[data-x]', d).onclick = () => done(null);
+    d.onsubmit = async e => {
+      e.preventDefault();
+      if (d.oct.classList.contains('bad')) return d.oct.focus();
+      const body = { path: it.path, mode: modeOct(mode), recursive: dir && d.rec.checked, keepX: dir && d.keepx.checked };
+      if (p.canChown) {
+        for (const k of ['uid', 'gid']) {
+          if (!/^\d+$/.test(d[k].value.trim())) { $('details', d).open = true; return d[k].focus(); }
+          body[k] = +d[k].value;
+        }
+      }
+      const ok = $('[type=submit]', d);
+      ok.disabled = true;
+      try { done(await api('POST', '/api/perms', body)); } catch (err) { ok.disabled = false; toast(err.message); }
+    };
+  }).then(r => {
+    if (!r) return;
+    if (r.job) jobs.add(r.job); else toast('Permissions changed');
+    renderDetails();
+  });
+}
 
 // ---------- menus ----------
 function closeMenus() { $$('.menu').forEach(m => m.remove()); }

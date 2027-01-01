@@ -22,7 +22,9 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - "New" menu: folder, file upload, folder upload, new file with any name and extension
 - Drag & drop: upload files and whole folders from the OS, move items into folders, onto breadcrumbs, "My Drive" or starred folders
 - Marquee selection, Ctrl/⌘/Shift-click, context menu, action bar for the selection
-- Context menu: Information, Open · Rename, Download, Move, Star, Pin, Create share link, Copy path · Move to trash
+- Context menu: Information, Open · Rename, Download, Move, Star, Pin, Create share link, Copy path, Compress, Extract, Permissions · Move to trash
+- Archives (needs `bsdtar`, included in the image): compress files and folders to zip, 7z, tar.gz or tar with a choice of compression; extract zip (also with a password), 7z, rar, tar.\*, iso, gz and bz2 to a new folder or in place, never overwriting existing files. Runs in the background with progress and cancel. Encrypted 7z and rar are not supported
+- Permissions editor: read/write/execute for owner, group and others, octal value, presets, "Executable" switch for files, setuid/setgid/sticky, owner and group (when GFiles runs as root), recursive for folders
 - Rename, move and copy (folder picker dialog, Ctrl+C/X/V), download (folders and multi-selection are zipped on the fly)
 - Trash with restore and "Undo" after delete; items are purged automatically after 30 days
 - The whole storage is indexed at startup (in parallel) and once a day (`GFILES_INDEX_INTERVAL`); changes made through GFiles or outside of it are picked up on the fly
