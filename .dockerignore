@@ -2,7 +2,7 @@
 .forgejo
 .github
 .githooks
-scripts
+ci-cd-exec
 .claude
 *.md
 docker-compose*.yml

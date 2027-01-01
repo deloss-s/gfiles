@@ -109,13 +109,13 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 **Image.** The image is built on a Mac (Apple silicon) for x86-64 servers and pushed from there to both git servers:
 
 ```bash
-git config core.hooksPath .githooks    # once per clone
-git push origin main                   # sends the code and the image
+ci-cd-exec/build.sh    # only build: deletes the image on this Mac and makes a new one
+ci-cd-exec/push.sh     # push the image and main to both servers
 ```
 
-The hook `.githooks/pre-push` builds the image, tests it where there are tests, and pushes it to the same server as the code.
-It does nothing when only docs or pipelines have changed. If the build fails, the push stops; `git push --no-verify` sends
-only the code. By hand: `scripts/image.sh` builds, `scripts/image.sh push` sends the image to both servers.
+`build.sh` installs the tools that are missing, runs the tests where there are tests, and cleans up; the build cache stays.
+`push.sh` takes the image from `build.sh`, or builds it if the app has changed since. A plain `git push` of `main` sends the
+image too, once `git config core.hooksPath .githooks` has been run in the clone; `git push --no-verify` sends only the code.
 
 Each image has the tags `<version>-<commit>` (the version is in `VERSION`) and `latest`. Forgejo
 (`git.home.delosss.net/kamil/gfiles`) and the Mac keep only the newest one, GitHub (`ghcr.io/deloss-s/gfiles/app`) keeps

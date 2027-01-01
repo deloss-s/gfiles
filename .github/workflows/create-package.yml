@@ -2,7 +2,7 @@
 # published by a workflow of a repository is connected to that repository; one first pushed from
 # outside is not, and the API cannot connect it later.
 #
-# Nobody starts this by hand: scripts/image.sh does, when the package does not exist yet,
+# Nobody starts this by hand: ci-cd-exec/push.sh does, when the package does not exist yet,
 # and then pushes the real image into it. The image itself is never built here.
 name: create package
 

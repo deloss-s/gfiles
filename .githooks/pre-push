@@ -6,6 +6,7 @@
 # Once per clone:  git config core.hooksPath .githooks
 # Code only:       git push --no-verify
 set -euo pipefail
+[ -z "${IMAGE_PUSHED-}" ] || exit 0 # ci-cd-exec/push.sh has just sent it
 cd "$(git rev-parse --show-toplevel)"
 remote=$1 url=$2
 case $url in
@@ -22,19 +23,19 @@ while read -r _ new ref old; do
   [ "$ref" = refs/heads/main ] || continue
   [ -n "${new//0/}" ] || continue # main is being deleted
   if [ -z "${old//0/}" ]; then
-    echo "First push of main to $target: no image yet. After it: scripts/image.sh push $target" >&2
+    echo "First push of main to $target: no image yet. After it: ci-cd-exec/push.sh image $target" >&2
     continue
   fi
   git merge-base --is-ancestor "$old" "$new" 2>/dev/null || continue # git itself refuses this push
-  if ! scripts/image.sh changed "$old" "$new"; then
+  if ! ci-cd-exec/push.sh changed "$old" "$new"; then
     echo "The image has not changed: only the code goes to $target" >&2
     continue
   fi
-  IMAGE_COMMIT=$new scripts/image.sh push "$target" </dev/null >&2
+  IMAGE_COMMIT=$new ci-cd-exec/push.sh image "$target" </dev/null >&2
 done
 
 # The last address had nothing to build: stop the colima that the one before it has started.
-started="$(git rev-parse --absolute-git-dir)/colima-started"
+started="$(git rev-parse --absolute-git-dir)/ci-cd-exec/colima-started"
 if [ -f "$started" ] && [ -z "${KEEP_COLIMA-}" ]; then
   rm -f "$started"
   PATH="/opt/homebrew/bin:$PATH" colima stop >/dev/null 2>&1 || true
