@@ -276,6 +276,7 @@ func (a *App) entryItem(e IndexEntry) Item {
 	if e.Dir {
 		it.Pinned = a.isPinned(e.Rel)
 	}
+	it.Sticky = a.isSticky(e.Rel)
 	it.Shared = a.isShared(e.Rel)
 	return it
 }
@@ -562,6 +563,7 @@ func (a *App) handleRename(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.movePins(rel, newRel)
+	a.moveSticky(rel, newRel)
 	a.moveShares(rel, newRel)
 	a.idx.Move(rel, newRel)
 	fi, _ := os.Lstat(newAbs)
@@ -611,6 +613,7 @@ func (a *App) handleMove(w http.ResponseWriter, r *http.Request) {
 			err = moveTree(abs, target)
 			if err == nil {
 				a.movePins(rel, a.relOf(target))
+				a.moveSticky(rel, a.relOf(target))
 				a.moveShares(rel, a.relOf(target))
 				a.idx.Move(rel, a.relOf(target))
 			} else {
@@ -719,6 +722,7 @@ func (a *App) handleDelete(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		a.dropPins(rel)
+		a.dropSticky(rel)
 		a.dropShares(rel)
 		a.idx.Refresh(rel)
 	}

@@ -52,7 +52,7 @@ jobs:
         run: |
           set -eu
           echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-          docker build -t "$IMAGE:latest" .
+          docker build --build-arg COMMIT="$(git rev-parse --short=7 HEAD)" -t "$IMAGE:latest" .
           docker push "$IMAGE:latest"
           docker logout "$REGISTRY"
 

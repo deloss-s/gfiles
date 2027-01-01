@@ -182,7 +182,7 @@ const S = {
 const VIEWS = {
   drive: { title: 'My Drive', icon: 'drive' },
   recent: { title: 'Recent', icon: 'recent' },
-  starred: { title: 'Starred', icon: 'pin' },
+  starred: { title: 'Starred', icon: 'star' },
   shares: { title: 'Share links', icon: 'link' },
   trash: { title: 'Trash', icon: 'trash' },
   search: { title: 'Search results', icon: 'search' },
@@ -200,7 +200,7 @@ async function init() {
     const me = await fetch('/api/me', { credentials: 'same-origin' });
     if (!me.ok) return showLogin();
     const d = await me.json();
-    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null, videoThumbs: !!d.videoThumbs });
+    Object.assign(S, { user: d.user, readOnly: d.readOnly, noAuth: d.noAuth, publicUrl: d.publicUrl || '', office: d.office || null, videoThumbs: !!d.videoThumbs, version: d.version || '' });
     boot();
   } catch (e) {
     document.body.innerHTML = `<div class="empty"><h3>Server unavailable</h3><p>${esc(e.message)}</p></div>`;
@@ -314,7 +314,7 @@ function boot() {
       ${S.readOnly ? '' : `<button class="new-btn" data-a="new">${icon('add')}<span>New</span></button>`}
       <nav class="nav">
         <a href="#/drive" data-view="drive" data-drop="/">${icon('drive')}My Drive</a>
-        <a href="#/starred" data-view="starred" class="starred-link">${icon('pin')}<span class="grow">Starred</span>
+        <a href="#/starred" data-view="starred" class="starred-link">${icon('star')}<span class="grow">Starred</span>
           <button class="icon-btn pins-toggle ${S.pinsCollapsed ? 'collapsed' : ''}" data-a="pins-toggle" title="Show or hide starred folders">${icon('dropdown', 'sm')}</button></a>
       </nav>
       <div class="pins ${S.pinsCollapsed ? 'collapsed' : ''}"></div>
@@ -444,6 +444,9 @@ const itemKey = it => it.trashId || it.path;
 const reload = () => load(false);
 
 // ---------- rendering ----------
+// Pinned ("sticky") items stay above the rest in their own folder, whatever the sorting.
+const stickyOnTop = () => S.route.view === 'drive';
+
 function sortedList() {
   let list = S.items.slice();
   if (S.filter) list = list.filter(it => typeOf(it) === S.filter || (S.filter === 'doc' && typeOf(it) === 'text'));
@@ -451,6 +454,7 @@ function sortedList() {
   const coll = new Intl.Collator('en', { numeric: true, sensitivity: 'base' });
   if (S.route.view === 'search' && !S.searchSorted) return list;
   list.sort((a, b) => {
+    if (stickyOnTop() && !a.sticky !== !b.sticky) return a.sticky ? -1 : 1;
     if (a.isDir !== b.isDir && S.route.view !== 'recent') return a.isDir ? -1 : 1;
     let c = 0;
     if (key === 'size') c = (a.size || 0) - (b.size || 0);
@@ -517,12 +521,14 @@ function renderToolbar() {
     } else {
       const allDirs = sel.every(i => i.isDir);
       const allPinned = allDirs && sel.every(i => i.pinned);
+      const allSticky = sel.every(i => i.sticky);
       btns = `
         <button class="icon-btn" data-sel="download" title="Download">${icon('download')}</button>
         ${ro ? '' : `<button class="icon-btn" data-sel="move" title="Move">${icon('move')}</button>
         <button class="icon-btn" data-sel="delete" title="Move to trash">${icon('trash')}</button>
         ${sel.length === 1 ? `<button class="icon-btn" data-sel="rename" title="Rename">${icon('edit')}</button>` : ''}
-        ${allDirs && !S.share ? `<button class="icon-btn ${allPinned ? 'active' : ''}" data-sel="pin" title="${allPinned ? 'Unstar' : 'Star'}">${icon('pin')}</button>` : ''}
+        ${allDirs && !S.share ? `<button class="icon-btn ${allPinned ? 'active' : ''}" data-sel="pin" title="${allPinned ? 'Unstar' : 'Star'}">${icon('star')}</button>` : ''}
+        ${!S.share ? `<button class="icon-btn ${allSticky ? 'active' : ''}" data-sel="sticky" title="${allSticky ? 'Unpin' : 'Pin to the top of the folder'}">${icon('pin')}</button>` : ''}
         ${sel.length === 1 && !S.share ? `<button class="icon-btn ${sel[0].shared ? 'active' : ''}" data-sel="share" title="${sel[0].shared ? 'Manage share link' : 'Create share link'}">${icon('link')}</button>` : ''}`}
         <button class="icon-btn" data-sel="more" title="More actions">${icon('more')}</button>`;
     }
@@ -573,7 +579,7 @@ function openSearchChip(key, anchor) {
   } else {
     items = [opt('Anywhere', '', s.in)];
     if (S.lastDrivePath !== '/') items.push(opt(`Current folder (${basename(S.lastDrivePath)})`, S.lastDrivePath, s.in, 'folder'));
-    if (S.pins.length) items.push('-', ...S.pins.filter(p => p.exists).map(p => opt(p.name, p.path, s.in, 'pin')));
+    if (S.pins.length) items.push('-', ...S.pins.filter(p => p.exists).map(p => opt(p.name, p.path, s.in, 'star')));
   }
   openMenu(items, anchor);
 }
@@ -632,6 +638,7 @@ function sortLabel() {
 }
 
 const CK = `<span class="ck">${icon('check', 'xs')}</span>`;
+const badges = it => (it.sticky ? icon('pin', 'star-badge') : '') + (it.pinned ? icon('star', 'star-badge') : '') + (it.shared ? icon('link', 'star-badge link-badge') : '');
 const sizeText = it => (it.isDir ? (it.size >= 0 ? fmtSize(it.size) : '—') : fmtSize(it.size));
 
 function summaryLine() {
@@ -644,48 +651,51 @@ function summaryLine() {
 }
 
 function renderGrid() {
-  const folders = [], files = [];
-  S.list.forEach((it, i) => (it.isDir ? folders : files).push([it, i]));
+  const top = [], folders = [], files = [];
+  S.list.forEach((it, i) => (stickyOnTop() && it.sticky ? top : it.isDir ? folders : files).push([it, i]));
   const drag = !S.readOnly && S.route.view !== 'trash' ? 'draggable="true"' : '';
   const sortBtn = `<button class="sort-btn ${S.sort.dir < 0 ? 'desc' : ''}" data-a="sort-menu">${sortLabel()} ${icon('arrowUp')}</button>`;
-  let html = '';
-  if (folders.length) {
-    html += `<div class="section-title">Folders${sortBtn}</div><div class="folders">`;
-    html += folders.map(([it, i]) => `
+  const folderTile = ([it, i]) => `
       <div class="folder item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
         ${CK}${icon('folder')}<div class="fmeta"><span class="name">${esc(it.name)}</span><span class="sub">${sizeText(it)}</span></div>
-        ${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}
+        ${badges(it)}
         <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button>
-      </div>`).join('');
-    html += '</div>';
-  }
-  if (files.length) {
-    html += `<div class="section-title">Files${folders.length ? '' : sortBtn}</div><div class="files">`;
-    html += files.map(([it, i]) => {
-      const t = typeOf(it), T = TYPES[t];
-      let thumb;
-      if (t === 'image' && S.route.view !== 'trash' && BROWSER_IMAGE.has(extOf(it.name))) {
-        thumb = `<img loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false">`;
-      } else if (t === 'video' && S.videoThumbs && S.route.view !== 'trash') {
-        // Frame from the server (ffmpeg); if there is none the plain tile shows through.
-        thumb = `<span class="play" style="background:${T.color}">${icon('play')}</span>
-          <img class="vthumb" loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false" onerror="this.remove()">
-          <span class="play on-thumb">${icon('play')}</span>`;
-      } else {
-        thumb = (t === 'video' ? `<span class="play" style="background:${T.color}">${icon('play')}</span>` : icon(T.icon, 'big-icon', `color:${T.color}`)) +
-          (extOf(it.name) ? `<span class="ext-label">${esc(extOf(it.name).slice(0, 5))}</span>` : '');
-      }
-      const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 10%, var(--surface-1))"`;
-      return `
-      <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
-        <div class="card-head">${CK}${typeIcon(it)}<span class="name">${esc(it.name)}</span>${it.shared ? icon('link', 'star-badge link-badge') : ''}
-          <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></div>
-        <div class="card-thumb"${tint}>${thumb}</div>
-        <div class="meta"><span>${fmtDate(it.modTime)}</span><span>${fmtSize(it.size)}</span></div>
       </div>`;
-    }).join('');
-    html += '</div>';
-  }
+  const fileTile = ([it, i]) => {
+    const t = typeOf(it), T = TYPES[t];
+    let thumb;
+    if (t === 'image' && S.route.view !== 'trash' && BROWSER_IMAGE.has(extOf(it.name))) {
+      thumb = `<img loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false">`;
+    } else if (t === 'video' && S.videoThumbs && S.route.view !== 'trash') {
+      // Frame from the server (ffmpeg); if there is none the plain tile shows through.
+      thumb = `<span class="play" style="background:${T.color}">${icon('play')}</span>
+        <img class="vthumb" loading="lazy" decoding="async" src="${thumbUrl(it)}" alt="" draggable="false" onerror="this.remove()">
+        <span class="play on-thumb">${icon('play')}</span>`;
+    } else {
+      thumb = (t === 'video' ? `<span class="play" style="background:${T.color}">${icon('play')}</span>` : icon(T.icon, 'big-icon', `color:${T.color}`)) +
+        (extOf(it.name) ? `<span class="ext-label">${esc(extOf(it.name).slice(0, 5))}</span>` : '');
+    }
+    const tint = t === 'image' ? '' : ` style="background:color-mix(in srgb, ${T.color} 10%, var(--surface-1))"`;
+    return `
+    <div class="card item${cls(it)}" data-i="${i}" ${drag} title="${esc(it.name)}">
+      <div class="card-head">${CK}${typeIcon(it)}<span class="name">${esc(it.name)}</span>${badges(it)}
+        <button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></div>
+      <div class="card-thumb"${tint}>${thumb}</div>
+      <div class="meta"><span>${fmtDate(it.modTime)}</span><span>${fmtSize(it.size)}</span></div>
+    </div>`;
+  };
+  // Folder tiles first, then file cards; the sort button goes to the first section.
+  let html = '';
+  const section = (title, list) => {
+    if (!list.length) return;
+    const dirs = list.filter(([it]) => it.isDir), rest = list.filter(([it]) => !it.isDir);
+    html += `<div class="section-title">${title}${html ? '' : sortBtn}</div>`;
+    if (dirs.length) html += `<div class="folders">${dirs.map(folderTile).join('')}</div>`;
+    if (rest.length) html += `<div class="files">${rest.map(fileTile).join('')}</div>`;
+  };
+  section('Pinned', top);
+  section('Folders', folders);
+  section('Files', files);
   return html + summaryLine();
 }
 
@@ -717,7 +727,7 @@ function renderList() {
     const ext = extOf(it.name), kind = t === 'other' ? 'file' : TYPES[t].label.toLowerCase();
     const typeName = it.isDir ? 'Folder' : kind === ext ? ext.toUpperCase() : (ext ? ext.toUpperCase() + ' ' : '') + kind;
     return `<tr class="item${cls(it)}" data-i="${i}" ${drag}>
-      <td class="name-cell" title="${esc(it.name)}"><div>${CK}${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${it.pinned ? icon('pin', 'star-badge') : ''}${it.shared ? icon('link', 'star-badge link-badge') : ''}</div></td>
+      <td class="name-cell" title="${esc(it.name)}"><div>${CK}${typeIcon(it)}<span class="nm">${esc(it.name)}</span>${badges(it)}</div></td>
       ${loc}<td class="date">${fmtDate(it.modTime)}</td><td class="type">${esc(typeName)}</td><td class="size">${sizeText(it)}</td>
       <td class="act"><button class="icon-btn more" data-more title="More actions">${icon('more', 'sm')}</button></td></tr>`;
   }).join('');
@@ -878,6 +888,17 @@ async function pinPaths(paths, on) {
   } catch (e) { toast(e.message); }
 }
 
+// Pin to the top of its folder (S.pins / pinPaths above are the starred folders of the sidebar).
+async function stickPaths(paths, on) {
+  try {
+    await api('POST', '/api/sticky', { paths, sticky: on });
+    S.items.forEach(i => { if (paths.includes(i.path)) i.sticky = on; });
+    S.anchor = -1; // the order changes, so a Shift-click must not use the old position
+    render();
+    toast(`${paths.length === 1 ? `“${basename(paths[0])}”` : `${paths.length} items`} ${on ? 'pinned to the top of the folder' : 'unpinned'}`);
+  } catch (e) { toast(e.message); }
+}
+
 const PIN_TYPE = 'application/x-gfiles-pin';
 function bindPins() {
   const el = $('.pins');
@@ -894,7 +915,7 @@ function bindPins() {
     e.preventDefault();
     const p = S.pins[+a.dataset.pin];
     const items = [{ label: 'Open', icon: 'folder', fn: () => { location.hash = driveHash(p.path); } }];
-    if (!S.readOnly) items.push({ label: 'Unstar', icon: 'pin', fn: () => pinPaths([p.path], false) });
+    if (!S.readOnly) items.push({ label: 'Unstar', icon: 'star', fn: () => pinPaths([p.path], false) });
     openMenu(items, { x: e.clientX, y: e.clientY });
   });
   let from = -1;
@@ -1134,23 +1155,35 @@ function startMulti() {
   toast('Click items to add or remove them. Press Esc or ✕ to finish.');
 }
 
+// Every change applies at once and is kept in this browser.
 function settingsDialog() {
-  const opt = (v, title, sub) => `<label class="radio-card"><input type="radio" name="click" value="${v}" ${S.openClick === v ? 'checked' : ''}>
-    <span class="rc-dot"></span><span class="rc-text"><b>${title}</b><small>${sub}</small></span></label>`;
-  dialog(`<form class="dialog settings"><h2>Settings</h2>
-    <div class="set-title">Open files and folders with</div>
-    ${opt('single', 'One click', 'A click opens the item. Ctrl/⌘- or Shift-click, the context menu or “Multiple select” select items.')}
-    ${opt('double', 'Double click', 'A click selects the item, a double click opens it.')}
-    <p class="hint">Saved in this browser.</p>
-    <div class="actions"><button type="button" class="btn text" data-x>Cancel</button><button class="btn filled" type="submit">Save</button></div></form>`,
+  const card = (name, v, cur, title, sub, art = '') => `<label class="radio-card ${art ? 'with-art' : ''}"><input type="radio" name="${name}" value="${v}" ${cur === v ? 'checked' : ''}>
+    ${art}<span class="rc-dot"></span><span class="rc-text"><b>${title}</b><small>${sub}</small></span></label>`;
+  const win = c => `<span class="tp-win ${c}"><i></i><span><b></b><b></b><b></b></span></span>`;
+  const art = c => `<span class="theme-art">${c === 'system' ? win('light') + win('dark') : win(c)}</span>`;
+  const theme = window.gfTheme.get(), click = S.openClick;
+  dialog(`<form class="dialog settings">
+    <div class="set-head"><h2>Settings</h2><button type="button" class="icon-btn" data-x title="Close">${icon('close')}</button></div>
+    <div class="set-body">
+      <section><h3>Theme</h3><div class="set-cards three">
+        ${card('theme', 'system', theme, 'System', 'Same as the browser or OS', art('system'))}
+        ${card('theme', 'light', theme, 'Light', 'Always light', art('light'))}
+        ${card('theme', 'dark', theme, 'Dark', 'Always dark', art('dark'))}
+      </div></section>
+      <section><h3>Open files and folders with</h3><div class="set-cards">
+        ${card('click', 'single', click, 'One click', 'A click opens the item. Ctrl/⌘- or Shift-click, the context menu or “Multiple select” select items.')}
+        ${card('click', 'double', click, 'Double click', 'A click selects the item, a double click opens it.')}
+      </div></section>
+    </div>
+    <div class="set-foot"><span>Saved in this browser</span><span class="set-version">GFiles ${esc(S.version || '')}</span></div></form>`,
   (d, done) => {
     $('[data-x]', d).onclick = () => done(null);
-    d.onsubmit = e => { e.preventDefault(); done(d.click.value); };
-  }).then(v => {
-    if (!v) return;
-    S.openClick = v;
-    localStorage.setItem('gf.openClick', v);
-    toast('Settings saved');
+    d.onsubmit = e => { e.preventDefault(); done(null); };
+    d.onchange = e => {
+      if (e.target.name === 'theme') window.gfTheme.set(e.target.value);
+      if (e.target.name === 'click') { S.openClick = e.target.value; localStorage.setItem('gf.openClick', S.openClick); }
+    };
+    $('input:checked', d).focus();
   });
 }
 
@@ -1350,7 +1383,9 @@ function openItemMenu(anchor) {
     if (one && !ro) items.push({ label: 'Rename', icon: 'edit', kbd: 'F2', fn: () => rename(one) });
     items.push({ label: 'Download', icon: 'download', fn: () => download(sel) });
     if (!ro) items.push({ label: 'Move', icon: 'move', fn: () => moveDialog(sel, false) });
-    if (owner && !ro && dirs.length === sel.length) items.push({ label: allPinned ? 'Unstar' : 'Star', icon: 'pin', kbd: 'S', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
+    if (owner && !ro && dirs.length === sel.length) items.push({ label: allPinned ? 'Unstar' : 'Star', icon: 'star', kbd: 'S', fn: () => pinPaths(dirs.map(d => d.path), !allPinned) });
+    const allSticky = sel.every(i => i.sticky);
+    if (owner && !ro) items.push({ label: allSticky ? 'Unpin' : 'Pin', icon: 'pin', kbd: 'P', fn: () => stickPaths(sel.map(i => i.path), !allSticky) });
     if (owner && !ro && one) items.push({ label: one.shared ? 'Manage share link' : 'Create share link', icon: 'link', fn: () => shareDialog(one) });
     if (owner) items.push({ label: 'Copy path', icon: 'copy', fn: () => copyText(sel.map(s => s.path).join('\n')) });
     if (!S.multi && S.list.length > 1) items.push({ label: 'Multiple select', icon: 'checklist', fn: startMulti });
@@ -1370,6 +1405,7 @@ function selectionAction(act, btn) {
     case 'rename': rename(sel[0]); break;
     case 'share': shareDialog(sel[0]); break;
     case 'pin': pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned)); break;
+    case 'sticky': stickPaths(sel.map(i => i.path), !sel.every(i => i.sticky)); break;
     case 'more': openItemMenu(btn); break;
     case 'restore': restoreTrash(sel); break;
     case 'purge': purgeTrash(sel); break;
@@ -1408,6 +1444,7 @@ function bindKeys() {
     if (mod && e.key.toLowerCase() === 'x' && sel.length) { setClipboard('cut', sel); return; }
     if (mod && e.key.toLowerCase() === 'v' && S.clipboard && S.route.view === 'drive') { e.preventDefault(); paste(); return; }
     if (e.key.toLowerCase() === 's' && !mod && !S.share && sel.length && sel.every(i => i.isDir)) pinPaths(sel.map(i => i.path), !sel.every(i => i.pinned));
+    if (e.key.toLowerCase() === 'p' && !mod && !S.share && sel.length) stickPaths(sel.map(i => i.path), !sel.every(i => i.sticky));
   });
 }
 

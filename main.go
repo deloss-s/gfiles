@@ -16,6 +16,21 @@ import (
 //go:embed web
 var webFS embed.FS
 
+// The app version lives only in the VERSION file; the commit is set by the
+// image build (-X main.commit=...) and is empty in local builds.
+//
+//go:embed VERSION
+var versionFile string
+var commit string
+
+func appVersion() string {
+	v := strings.TrimSpace(versionFile)
+	if commit != "" {
+		v += " (" + commit + ")"
+	}
+	return v
+}
+
 type Config struct {
 	Root     string
 	Addr     string

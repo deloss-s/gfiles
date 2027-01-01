@@ -344,6 +344,7 @@ func (sc *shareScope) strip(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		delete(t, "pinned")
+		delete(t, "sticky")
 		delete(t, "shared")
 		for k, x := range t {
 			if s, ok := x.(string); ok && (k == "path" || k == "origPath") {

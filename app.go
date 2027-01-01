@@ -33,6 +33,9 @@ type App struct {
 	pinsMu sync.Mutex
 	pins   []string
 
+	stickyMu sync.Mutex
+	sticky   map[string]bool
+
 	sharesMu sync.Mutex
 	shares   []*Share
 }
@@ -43,7 +46,8 @@ type Item struct {
 	IsDir   bool      `json:"isDir"`
 	Size    int64     `json:"size"`
 	ModTime time.Time `json:"modTime"`
-	Pinned  bool      `json:"pinned,omitempty"`
+	Pinned  bool      `json:"pinned,omitempty"` // starred (sidebar)
+	Sticky  bool      `json:"sticky,omitempty"` // pinned to the top of its folder
 	Shared  bool      `json:"shared,omitempty"`
 }
 
@@ -59,6 +63,7 @@ func NewApp(cfg *Config) (*App, error) {
 		}
 	}
 	a.loadPins()
+	a.loadSticky()
 	a.loadShares()
 	a.idx = NewIndex(cfg.Root, cfg.IndexInterval)
 	return a, nil
@@ -88,6 +93,7 @@ func (a *App) routes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/move", a.requireWrite(a.handleMove))
 	mux.HandleFunc("POST /api/delete", a.requireWrite(a.handleDelete))
 	mux.HandleFunc("POST /api/pin", a.requireWrite(a.handlePin))
+	mux.HandleFunc("POST /api/sticky", a.requireWrite(a.handleSticky))
 	mux.HandleFunc("POST /api/pins/order", a.requireWrite(a.handlePinsOrder))
 	mux.HandleFunc("POST /api/trash/restore", a.requireWrite(a.handleTrashRestore))
 	mux.HandleFunc("POST /api/trash/delete", a.requireWrite(a.handleTrashDelete))
@@ -200,6 +206,7 @@ func (a *App) itemFromInfo(abs string, fi fs.FileInfo) Item {
 		}
 		it.Pinned = a.isPinned(rel)
 	}
+	it.Sticky = a.isSticky(rel)
 	it.Shared = a.isShared(rel)
 	return it
 }

@@ -22,7 +22,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - "New" menu: folder, file upload, folder upload, new file with any name and extension
 - Drag & drop: upload files and whole folders from the OS, move items into folders, onto breadcrumbs, "My Drive" or starred folders
 - Marquee selection, Ctrl/⌘/Shift-click, context menu, action bar for the selection
-- Context menu: Information, Open · Rename, Download, Move, Star, Create share link, Copy path · Move to trash
+- Context menu: Information, Open · Rename, Download, Move, Star, Pin, Create share link, Copy path · Move to trash
 - Rename, move and copy (folder picker dialog, Ctrl+C/X/V), download (folders and multi-selection are zipped on the fly)
 - Trash with restore and "Undo" after delete; items are purged automatically after 30 days
 - The whole storage is indexed at startup (in parallel) and once a day (`GFILES_INDEX_INTERVAL`); changes made through GFiles or outside of it are picked up on the fly
@@ -30,6 +30,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - Exact folder sizes in the list, counted like `du --apparent-size` (a hard-linked file counts once); disk usage meter like `df` with index status in the sidebar (hover it to see when the last index ran)
 - Fast indexed search: exact, case-insensitive part of the name (the whole query, spaces included), from the open folder down through everything below it, suggestions while typing, filters by type, modification date, size and location; the search box also understands `type:video`, `ext:pdf`, `in:/folder`
 - "Starred" in the sidebar: a view of starred folders plus a collapsible list of them, reordered by drag & drop
+- "Pin" keeps files and folders above everything else inside their own folder, whatever the sorting; pinned items follow the common sorting among themselves
 - Office files in the browser through [ONLYOFFICE Docs](https://www.onlyoffice.com/docs) (optional): Word, Excel and PowerPoint formats and PDF open in an editor inside GFiles and are saved back in place; co-editing; works through share links too (view-only or editable)
 - Share links for people without an account: view & download only, or edit too (upload, new folder, rename, move, delete to trash); optional expiry (an hour, a day, a week, a month or a date); QR code for every link (downloadable as PNG); a "Share links" section to manage them; shared items get a link icon in the list
 - Full breadcrumb path to the current folder
@@ -37,8 +38,9 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 - Built-in text editor (Tab/Shift+Tab, auto-indent, Ctrl/⌘+S)
 - Details panel (folder size, number of files, permissions)
 - Drive-style upload queue with progress and cancel
-- Light/dark theme follows the browser and OS setting; responsive layout for phones
-- Keyboard shortcuts: `/` search, `Delete` move to trash, `F2` rename, `Ctrl+A`, `Ctrl+C/X/V`, `Enter` open, `Backspace` go up, `Alt+C` new folder, `Alt+U` upload files, `S` star/unstar a folder
+- Settings: theme (system, light or dark), open items with one click or a double click; the app version is shown at the bottom
+- Responsive layout for phones
+- Keyboard shortcuts: `/` search, `Delete` move to trash, `F2` rename, `Ctrl+A`, `Ctrl+C/X/V`, `Enter` open, `Backspace` go up, `Alt+C` new folder, `Alt+U` upload files, `S` star/unstar a folder, `P` pin/unpin
 
 ## Configuration (environment variables)
 
@@ -59,7 +61,7 @@ A single Go binary with no external dependencies; the frontend is plain JavaScri
 | `GFILES_ONLYOFFICE_GFILES_URL` | `GFILES_PUBLIC_URL` | Address ONLYOFFICE uses to reach GFiles |
 | `GFILES_INDEX_INTERVAL` | `24h` | Full re-index interval (`0` indexes only at startup) |
 
-Service data (trash, thumbnail cache, starred folders, share links) is kept in `<GFILES_ROOT>/.gfiles` and is hidden in the UI.
+Service data (trash, thumbnail cache, starred folders, pinned items, share links) is kept in `<GFILES_ROOT>/.gfiles` and is hidden in the UI.
 
 ## ONLYOFFICE
 
@@ -76,6 +78,11 @@ open read-only.
 A link looks like `https://<your host>/s/<token>` (a random 22-character token). It opens a page with the shared
 file or folder only: nothing outside it is reachable, the shared item itself can't be renamed, moved or deleted,
 and deletions through an "edit" link always go to the trash. Deleting a link, or its expiry, stops it at once.
+
+## Version
+
+The version is kept only in the [VERSION](VERSION) file: raise it there. The image build adds the commit hash
+(`--build-arg COMMIT=...`), so Settings shows e.g. `GFiles 1.0.0 (1a2b3c4)`.
 
 ## Run locally
 

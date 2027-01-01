@@ -6,16 +6,22 @@
   <title>GFiles</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <meta name="color-scheme" content="light dark">
-  <meta name="theme-color" content="#f8fafd" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#131314" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f8fafd">
   <link rel="stylesheet" href="/style.css">
   <script>
-    // Theme follows the browser / OS setting, live.
+    // Theme: 'light', 'dark' or 'system' (follows the browser / OS setting, live). Set in Settings.
     (function () {
       var m = matchMedia('(prefers-color-scheme: dark)');
-      var apply = function () { document.documentElement.classList.toggle('dark', m.matches); };
+      var get = function () { var t = localStorage.getItem('gf.theme'); return t === 'light' || t === 'dark' ? t : 'system'; };
+      var apply = function () {
+        var t = get(), dark = t === 'system' ? m.matches : t === 'dark';
+        document.documentElement.classList.toggle('dark', dark);
+        document.querySelector('meta[name=theme-color]').content = dark ? '#131314' : '#f8fafd';
+      };
       apply();
       m.addEventListener('change', apply);
+      addEventListener('storage', apply); // changed in another tab
+      window.gfTheme = { get: get, set: function (t) { localStorage.setItem('gf.theme', t); apply(); } };
     })();
   </script>
 </head>

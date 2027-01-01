@@ -3,8 +3,10 @@
 FROM golang:1.25-alpine AS build
 WORKDIR /src
 COPY . .
+# Short commit hash shown next to the version in Settings
+ARG COMMIT=
 RUN CGO_ENABLED=0 go vet ./... && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/gfiles .
+    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.commit=${COMMIT}" -o /out/gfiles .
 
 FROM alpine:3.22
 # ffmpeg: video previews in the grid
