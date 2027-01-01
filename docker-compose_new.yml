@@ -1,0 +1,34 @@
+# GFiles stack with the ready image from GitHub, nothing is built. Put this file (as
+# docker-compose.yml) and a .env (see .env.example) into a folder on the Docker host and
+# run `docker compose up -d` there. Update with `docker compose pull && docker compose up -d`.
+#
+# The image is public, no login is needed. It is for x86-64 servers. Every version is kept:
+# https://github.com/deloss-s/gfiles/pkgs/container/gfiles%2Fapp
+name: gfiles
+
+services:
+  gfiles:
+    # latest, or one version: GFILES_TAG=1.1.0-4dbd17b in .env
+    image: ghcr.io/deloss-s/gfiles/app:${GFILES_TAG:-latest}
+    container_name: gfiles
+    restart: unless-stopped
+    # Same guard as filebrowser-quantum: never start on an empty mount point.
+    entrypoint: ["sh", "-c", "test -f /data/.mount_ok && exec /usr/local/bin/gfiles || (echo 'Storage not mounted — refusing to start'; exit 1)"]
+    user: "${PUID:-0}:${PGID:-0}"
+    ports:
+      - "${GFILES_PORT:-13000}:13000"
+    volumes:
+      - ${GFILES_DATA_DIR:-/mnt/nas}:/data
+    environment:
+      GFILES_USER: ${GFILES_USER:-admin}
+      GFILES_PASSWORD: ${GFILES_PASSWORD:?GFILES_PASSWORD is not set, see .env.example}
+      GFILES_SECRET: ${GFILES_SECRET:-}
+      GFILES_READONLY: ${GFILES_READONLY:-false}
+      GFILES_TRASH_TTL: ${GFILES_TRASH_TTL:-720h}
+      GFILES_NAME: ${GFILES_NAME:-nas}
+      GFILES_PUBLIC_URL: ${GFILES_PUBLIC_URL:-}
+      GFILES_ONLYOFFICE_URL: ${GFILES_ONLYOFFICE_URL:-}
+      GFILES_ONLYOFFICE_SECRET: ${GFILES_ONLYOFFICE_SECRET:-}
+      GFILES_ONLYOFFICE_GFILES_URL: ${GFILES_ONLYOFFICE_GFILES_URL:-}
+      GFILES_INDEX_INTERVAL: ${GFILES_INDEX_INTERVAL:-24h}
+      TZ: ${TZ:-Europe/Moscow}

@@ -106,6 +106,9 @@ docker compose up -d
 The image is built straight from the git repository (`GFILES_SOURCE`, default: this repo on GitHub, `main`), so the
 folder needs no source code. Update with `docker compose up -d --build`. The Docker host needs `git` for that.
 
+To run the ready image from GitHub instead of building it, take [docker-compose_new.yml](docker-compose_new.yml) and update
+with `docker compose pull && docker compose up -d`.
+
 **Image.** The image is built on a Mac (Apple silicon) for x86-64 servers and pushed from there to both git servers:
 
 ```bash

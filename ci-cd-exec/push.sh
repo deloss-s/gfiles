@@ -16,7 +16,7 @@ usage="Usage: ci-cd-exec/push.sh [image forgejo|github | changed <old> <new>]"
 
 # Docs, pipelines and these scripts are not in the image.
 changed() {
-  ! git diff --quiet "$1" "$2" -- "$context" ':!*.md' ':!docs' ':!.github' ':!.forgejo' ':!.githooks' ':!ci-cd-exec'
+  ! git diff --quiet "$1" "$2" -- "$context" ':!*.md' ':!docs' ':!docker-compose*.yml' ':!.github' ':!.forgejo' ':!.githooks' ':!ci-cd-exec'
 }
 
 repo=$(printf '%s' "${github#ghcr.io/}" | cut -d/ -f1,2)
