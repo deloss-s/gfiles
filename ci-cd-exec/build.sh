@@ -68,7 +68,10 @@ machine() {
   arch -x86_64 /usr/bin/true 2>/dev/null || fail "Install Rosetta first: softwareupdate --install-rosetta"
   say "Starting colima (it is stopped again at the end)"
   : >"$started"
-  colima start --vm-type vz --vz-rosetta --cpu 8 --memory 8 --disk 60
+  colima start --vm-type vz --vz-rosetta --cpu 8 --memory 8 --disk 60 >"$work/colima.log" 2>&1 || {
+    cat "$work/colima.log" >&2
+    fail "colima did not start"
+  }
 }
 
 build() {
