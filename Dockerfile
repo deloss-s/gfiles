@@ -1,12 +1,15 @@
 # syntax=docker/dockerfile:1
 
-FROM golang:1.25-alpine AS build
+# Compiled on the builder's own platform for the platform of the image: no emulation.
+FROM --platform=$BUILDPLATFORM golang:1.25-alpine AS build
+ARG TARGETOS TARGETARCH
 WORKDIR /src
 COPY . .
 # Short commit hash shown next to the version in Settings
 ARG COMMIT=
-RUN CGO_ENABLED=0 go vet ./... && \
-    CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.commit=${COMMIT}" -o /out/gfiles .
+RUN export CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH && \
+    go vet ./... && \
+    go build -trimpath -ldflags="-s -w -X main.commit=${COMMIT}" -o /out/gfiles .
 
 FROM alpine:3.22
 # Links the package on GitHub to the repository

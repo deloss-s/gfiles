@@ -1,0 +1,33 @@
+# Creates the package of the image on GitHub, once, with a placeholder inside. A package first
+# published by a workflow of a repository is connected to that repository; one first pushed from
+# outside is not, and the API cannot connect it later.
+#
+# Nobody starts this by hand: scripts/image.sh does, when the package does not exist yet,
+# and then pushes the real image into it. The image itself is never built here.
+name: create package
+
+on:
+  workflow_dispatch:
+    inputs:
+      image:
+        description: Full name of the image, without a tag
+        required: true
+
+permissions:
+  packages: write
+
+jobs:
+  create:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Push a placeholder
+        env:
+          IMAGE: ${{ inputs.image }}
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          printf 'FROM scratch\nLABEL org.opencontainers.image.source=%s\n' \
+            "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" | docker build --provenance=false -t "$IMAGE:latest" -
+          docker push "$IMAGE:latest"
+          docker logout ghcr.io

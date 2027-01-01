@@ -1,4 +1,4 @@
-# Deploy only gfiles to one server, e.g. right after the build workflow: pull the
+# Deploy only gfiles to one server, e.g. right after scripts/image.sh push: pull the
 # :latest image, recreate the
 # container, wait until it is healthy and remove the old image. Nothing else on
 # the server is touched.
