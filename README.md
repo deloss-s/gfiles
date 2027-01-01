@@ -113,7 +113,7 @@ workflow). It never deploys. It builds the image once, tags it with the version 
 
 - Forgejo, `git.home.delosss.net/kamil/gfiles` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`): only the newest image is
   kept, older tags are deleted;
-- GitHub, `ghcr.io/deloss-s/gfiles` (secret `GHCR_TOKEN`, a classic token with `write:packages`; skipped without it):
+- GitHub, `ghcr.io/deloss-s/gfiles` (secret `GHCR_TOKEN`, a classic token with `write:packages`; without it the build fails after the push to Forgejo):
   every version is kept.
 
 Then it leaves only the new image on the runner host: old images, test and build leftovers, the

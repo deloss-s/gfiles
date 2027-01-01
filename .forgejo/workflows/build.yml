@@ -7,8 +7,8 @@
 # just gfiles after a build, run the deploy workflow of this repo with the server name.
 #
 # Secrets: REGISTRY_USER and REGISTRY_TOKEN (a token with write:package), as in radicale-ui.
-# GHCR_TOKEN: a classic GitHub token with write:packages; without it the push to GitHub
-# is skipped.
+# GHCR_TOKEN: a classic GitHub token with write:packages; without it the image still goes to
+# Forgejo, but the build is marked as failed.
 name: build
 
 # On every push to main (changes to docs or to the deploy workflow alone don't
@@ -99,14 +99,28 @@ jobs:
             | jq -r --arg n "$name" '[.[] | select(.name == $n) | .version | select(startswith("sha256:") | not)] | join(" ")')"
 
       # The same image to GitHub, after Forgejo: a failure here doesn't affect the deploys.
+      # Then GitHub is asked whether the version is really there; the answer is shown as the
+      # status "GitHub Packages" of the commit, with a link to the package.
       - name: Push to GitHub
         env:
           GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+          TOKEN: ${{ github.token }}
+          STATUS_URL: ${{ github.server_url }}/api/v1/repos/${{ github.repository }}/statuses/${{ github.sha }}
         run: |
           set -eu
+          name="${GHCR_IMAGE##*/}"
+          page="https://github.com/users/$GHCR_USER/packages/container/package/$name"
+          report() {
+            echo "$2"
+            jq -n --arg s "$1" --arg d "$2" --arg u "$page" \
+              '{state: $s, description: $d, target_url: $u, context: "GitHub Packages"}' |
+              curl -sS -o /dev/null -X POST -H "Authorization: token $TOKEN" \
+                -H 'Content-Type: application/json' -d @- "$STATUS_URL" || true
+          }
+          trap '[ $? -eq 0 ] || report failure "${problem:-The push to GitHub failed, see the log}"' EXIT
           if [ -z "$GHCR_TOKEN" ]; then
-            echo "No GHCR_TOKEN secret: the push to GitHub is skipped."
-            exit 0
+            problem="No GHCR_TOKEN secret: the image is not on GitHub"
+            exit 1
           fi
           echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
           for tag in "$TAG" latest; do
@@ -114,6 +128,16 @@ jobs:
             docker push "$GHCR_IMAGE:$tag"
           done
           docker logout ghcr.io
+          api() { curl -fsS -H "Authorization: Bearer $GHCR_TOKEN" "https://api.github.com/user/packages/container/$name$1"; }
+          problem="Pushed, but GitHub does not show $TAG"
+          for try in 1 2 3 4 5; do
+            tags=$(api '/versions?per_page=10' | jq -r '[.[].metadata.container.tags[]] | join(" ")') || tags=""
+            case " $tags " in *" $TAG "*) break ;; esac
+            [ "$try" -lt 5 ] || exit 1
+            sleep 3
+          done
+          info=$(api '' | jq -r '"\(.visibility), repository: \(.repository.full_name // "not connected")"')
+          report success "$TAG is on GitHub ($info)"
 
       # Runs even if a step above failed. Leaves only this project's new :latest
       # image; containers, volumes and other projects' tagged images are not touched.
