@@ -109,13 +109,17 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 **Image.** The image is built on a Mac (Apple silicon) for x86-64 servers and pushed from there to both git servers:
 
 ```bash
-scripts/image.sh         # build; the image stays on the Mac, the previous one is removed
-scripts/image.sh push    # push main and the image to both servers, build first if needed
+git config core.hooksPath .githooks    # once per clone
+git push origin main                   # sends the code and the image
 ```
+
+The hook `.githooks/pre-push` builds the image, tests it where there are tests, and pushes it to the same server as the code.
+It does nothing when only docs or pipelines have changed. If the build fails, the push stops; `git push --no-verify` sends
+only the code. By hand: `scripts/image.sh` builds, `scripts/image.sh push` sends the image to both servers.
 
 Each image has the tags `<version>-<commit>` (the version is in `VERSION`) and `latest`. Forgejo
 (`git.home.delosss.net/kamil/gfiles`) and the Mac keep only the newest one, GitHub (`ghcr.io/deloss-s/gfiles/app`) keeps
-every version. It is built from the last commit, so commit first.
+every version. It is built from the pushed commit, not from the files in the folder.
 
 Needed once: `brew install colima docker docker-buildx gh`, `gh auth refresh -h github.com -s write:packages`, and a
 Forgejo login in git's keychain that may write packages. `.github/workflows/create-package.yml` is started by the script

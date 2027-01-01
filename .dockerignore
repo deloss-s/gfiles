@@ -1,5 +1,8 @@
 .git
 .forgejo
+.github
+.githooks
+scripts
 .claude
 *.md
 docker-compose*.yml

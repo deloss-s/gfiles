@@ -4,39 +4,55 @@
 #   - GitHub   ghcr.io/deloss-s/gfiles/app   keeps every version
 # Every image has two tags: <version>-<commit> (the version is in VERSION) and latest.
 #
-#   scripts/image.sh         build and test; the image stays on this Mac, the previous one is removed
-#   scripts/image.sh push    push main to both servers, build if this commit has no image yet,
-#                            push the image to both registries
+# A git push of main runs this by itself (.githooks/pre-push), once for each server. By hand:
+#   scripts/image.sh                         build and test; the image stays on this Mac, the
+#                                            previous one is removed
+#   scripts/image.sh push [forgejo|github]   push the image to one server or to both; built first
+#                                            if this commit has no image yet
+#   scripts/image.sh changed <old> <new>     is anything that goes into the image different?
 #
-# Always built from the last commit, not from the files in the folder. Needs colima, docker and
-# docker-buildx from Homebrew, gh signed in with write:packages, and the login git uses for Forgejo.
-# No passwords are kept here: they come from the keychain.
+# Always built from a commit (the last one), not from the files in the folder. Needs colima, docker
+# and docker-buildx from Homebrew, gh signed in with write:packages, and the login git uses for
+# Forgejo. No passwords are kept here: they come from the keychain.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="/opt/homebrew/bin:$PATH" # a push from an editor may not have it
+head=$(git rev-parse "${IMAGE_COMMIT:-HEAD}")
+commit=$(git rev-parse --short=7 "$head")
 
 # ---- this project ----
 name=gfiles
 forgejo=git.home.delosss.net/kamil/gfiles
 github=ghcr.io/deloss-s/gfiles/app
 context=.
-version=$(tr -d '[:space:]' <VERSION)
-build_args=(--build-arg COMMIT="$(git rev-parse --short=7 HEAD)")
+version=$(git show "$head:VERSION" | tr -d '[:space:]')
+build_args=(--build-arg COMMIT="$commit")
 # ---- the same in every project ----
 fail() { echo "$1" >&2; exit 1; }
 say() { printf '\n== %s\n' "$1"; }
 
 [ -n "$version" ] || fail "No version in VERSION"
-[ "${1-}" = "" ] || [ "${1-}" = push ] || fail "Usage: scripts/image.sh [push]"
-[ -z "$(git status --porcelain)" ] || fail "Commit the changes first"
-head=$(git rev-parse HEAD)
-commit=$(git rev-parse --short=7 HEAD)
 tag="$version-$commit"
 
+usage="Usage: scripts/image.sh [push [forgejo|github] | changed <old> <new>]"
+case "${1-}:${2-}" in
+  : | push: | push:forgejo | push:github) ;;
+  changed:?*)
+    # Docs, pipelines and these scripts are not in the image.
+    ! git diff --quiet "$2" "$3" -- "$context" ':!*.md' ':!docs' ':!.github' ':!.forgejo' ':!.githooks' ':!scripts/image.sh'
+    exit ;;
+  *) fail "$usage" ;;
+esac
+
 work=$(mktemp -d)
-started=
+# There while colima runs only because of this script.
+started="$(git rev-parse --absolute-git-dir)/colima-started"
 finish() {
   rm -rf "$work"
-  [ -z "$started" ] || colima stop >/dev/null 2>&1 || true
+  if [ -f "$started" ] && [ -z "${KEEP_COLIMA-}" ]; then
+    rm -f "$started"
+    colima stop >/dev/null 2>&1 || true
+  fi
 }
 trap finish EXIT
 
@@ -49,7 +65,7 @@ printf '{"cliPluginsExtraDirs":["%s/lib/docker/cli-plugins"]}\n' "$(brew --prefi
 machine() {
   docker info >/dev/null 2>&1 && return 0
   say "Starting colima (it is stopped again at the end)"
-  started=1
+  : >"$started"
   colima start --vm-type vz --vz-rosetta --cpu 8 --memory 8 --disk 60
 }
 
@@ -80,16 +96,6 @@ login() {
 api() {
   printf 'user = "%s:%s"\n' "$(login username)" "$(login password)" |
     curl -sS --fail -K - -X "$1" "https://$server/api/v1/$2"
-}
-
-push_code() {
-  say "Pushing main to both servers"
-  local url
-  for url in "https://$forgejo.git" "https://github.com/$repo.git"; do
-    git push -q "$url" main
-    [ "$(git ls-remote "$url" refs/heads/main | cut -f1)" = "$head" ] || fail "main on $url is not this commit"
-    echo "$url"
-  done
 }
 
 # A package is connected to its repository only if a workflow of that repository created it.
@@ -128,28 +134,32 @@ prune_forgejo() {
 }
 
 if [ "${1-}" = push ]; then
+  targets=${2:-forgejo github}
   repo=$(printf '%s' "${github#ghcr.io/}" | cut -d/ -f1,2)
   package="user/packages/container/$(printf '%s' "${github#ghcr.io/*/}" | sed 's#/#%2F#g')"
-  # Everything that can be wrong is checked before the first push.
-  [ "$(git branch --show-current)" = main ] || fail "Switch to main first"
-  gh api -i user 2>/dev/null | grep -i '^x-oauth-scopes:' | grep -q 'write:packages' ||
-    fail "GitHub: run  gh auth refresh -h github.com -s write:packages"
-  [ -n "$(login password)" ] || fail "No login for $server in the keychain"
+  # Everything that can be wrong is checked before the build.
+  case $targets in *github*)
+    gh api -i user 2>/dev/null | grep -i '^x-oauth-scopes:' | grep -q 'write:packages' ||
+      fail "GitHub: run  gh auth refresh -h github.com -s write:packages" ;;
+  esac
+  case $targets in *forgejo*) [ -n "$(login password)" ] || fail "No login for $server in the keychain" ;; esac
   machine
   docker image inspect "$name:$tag" >/dev/null 2>&1 || build
-  login password | docker login "$server" -u "$(login username)" --password-stdin >/dev/null
-  gh auth token | docker login ghcr.io -u "${repo%%/*}" --password-stdin >/dev/null
-  push_code
-  create_package
-  push_image "$forgejo"
-  push_image "$github"
-  prune_forgejo
-  say "Done: $tag"
-  gh api "$package" --jq '"GitHub: \(.html_url) (\(.visibility), repository: \(.repository.full_name // "not connected"))"'
-  echo "Forgejo: $forgejo:$tag"
+  for target in $targets; do
+    if [ "$target" = forgejo ]; then
+      login password | docker login "$server" -u "$(login username)" --password-stdin >/dev/null
+      push_image "$forgejo"
+      prune_forgejo
+    else
+      gh auth token | docker login ghcr.io -u "${repo%%/*}" --password-stdin >/dev/null
+      create_package
+      push_image "$github"
+      gh api "$package" --jq '"\(.html_url) (\(.visibility), repository: \(.repository.full_name // "not connected"))"'
+    fi
+  done
 else
   machine
   build
-  say "Done"
 fi
+say "Done: $tag"
 docker image ls "$name"

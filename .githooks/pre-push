@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+# git push of main sends the image as well, to the same server as the code: built on this Mac,
+# tested, and pushed before the code. If that fails, the push is stopped.
+# Not rebuilt when nothing that goes into the image has changed.
+#
+# Once per clone:  git config core.hooksPath .githooks
+# Code only:       git push --no-verify
+set -euo pipefail
+cd "$(git rev-parse --show-toplevel)"
+remote=$1 url=$2
+case $url in
+  *github.com[:/]*) target=github ;;
+  *git.home.delosss.net[:/]*) target=forgejo ;;
+  *) exit 0 ;;
+esac
+
+# origin may have two addresses, pushed one after the other: colima stays on until the last one.
+last=$(git remote get-url --push --all "$remote" 2>/dev/null | tail -1)
+[ "$url" = "${last:-$url}" ] || export KEEP_COLIMA=1
+
+while read -r _ new ref old; do
+  [ "$ref" = refs/heads/main ] || continue
+  [ -n "${new//0/}" ] || continue # main is being deleted
+  if [ -z "${old//0/}" ]; then
+    echo "First push of main to $target: no image yet. After it: scripts/image.sh push $target" >&2
+    continue
+  fi
+  git merge-base --is-ancestor "$old" "$new" 2>/dev/null || continue # git itself refuses this push
+  if ! scripts/image.sh changed "$old" "$new"; then
+    echo "The image has not changed: only the code goes to $target" >&2
+    continue
+  fi
+  IMAGE_COMMIT=$new scripts/image.sh push "$target" </dev/null >&2
+done
+
+# The last address had nothing to build: stop the colima that the one before it has started.
+started="$(git rev-parse --absolute-git-dir)/colima-started"
+if [ -f "$started" ] && [ -z "${KEEP_COLIMA-}" ]; then
+  rm -f "$started"
+  PATH="/opt/homebrew/bin:$PATH" colima stop >/dev/null 2>&1 || true
+fi
