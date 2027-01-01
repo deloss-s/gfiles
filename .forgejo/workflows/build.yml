@@ -62,7 +62,9 @@ jobs:
         run: |
           set -eu
           echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-          docker build --build-arg COMMIT="$COMMIT" \
+          # No provenance attestation: one plain manifest per image, without the extra
+          # "unknown/unknown" entry in the registries.
+          docker build --provenance=false --build-arg COMMIT="$COMMIT" \
             --label org.opencontainers.image.version="$TAG" \
             -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
           docker push "$IMAGE:$TAG"
