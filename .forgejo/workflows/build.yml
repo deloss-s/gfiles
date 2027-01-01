@@ -1,10 +1,14 @@
-# Build the gfiles image and push it to the Forgejo registry as
-# git.home.delosss.net/kamil/gfiles:latest, the only tag kept there.
+# Build the gfiles image once and push it to two registries, each time under two tags:
+# the version (<VERSION>-<commit>, e.g. 1.1.0-8c3315a) and latest.
+#   - Forgejo, git.home.delosss.net/kamil/gfiles: only the newest image is kept;
+#   - GitHub, ghcr.io/deloss-s/gfiles: every version is kept.
 #
 # The stack is deployed by the docker repo (stack proxmox/docker-vm-2/gfiles). To roll out
 # just gfiles after a build, run the deploy workflow of this repo with the server name.
 #
 # Secrets: REGISTRY_USER and REGISTRY_TOKEN (a token with write:package), as in radicale-ui.
+# GHCR_TOKEN: a classic GitHub token with write:packages; without it the push to GitHub
+# is skipped.
 name: build
 
 # On every push to main (changes to docs or to the deploy workflow alone don't
@@ -21,6 +25,8 @@ on:
 env:
   REGISTRY: git.home.delosss.net
   IMAGE: git.home.delosss.net/kamil/gfiles
+  GHCR_USER: deloss-s
+  GHCR_IMAGE: ghcr.io/deloss-s/gfiles
 
 defaults:
   run:
@@ -44,6 +50,10 @@ jobs:
           git -c http.extraHeader="Authorization: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
             fetch -q --depth 1 "${{ github.server_url }}/${{ github.repository }}.git" "${{ github.sha }}"
           git checkout -q FETCH_HEAD
+          commit=$(git rev-parse --short=7 HEAD)
+          version=$(tr -d '[:space:]' < VERSION)
+          echo "COMMIT=$commit" >> "$GITHUB_ENV"
+          echo "TAG=$version-$commit" >> "$GITHUB_ENV"
 
       - name: Build and push
         env:
@@ -52,11 +62,15 @@ jobs:
         run: |
           set -eu
           echo "$REGISTRY_TOKEN" | docker login "$REGISTRY" -u "$REGISTRY_USER" --password-stdin
-          docker build --build-arg COMMIT="$(git rev-parse --short=7 HEAD)" -t "$IMAGE:latest" .
+          docker build --build-arg COMMIT="$COMMIT" \
+            --label org.opencontainers.image.version="$TAG" \
+            -t "$IMAGE:$TAG" -t "$IMAGE:latest" .
+          docker push "$IMAGE:$TAG"
           docker push "$IMAGE:latest"
           docker logout "$REGISTRY"
 
-      # The registry keeps only :latest of this image: every other tag is deleted.
+      # Forgejo keeps only the image just pushed (its version tag and latest): every
+      # other tag is deleted.
       # Digest entries (sha256:...) belong to tags and are left to the registry.
       - name: Prune registry
         env:
@@ -72,8 +86,8 @@ jobs:
           while :; do
             json=$(curl -fsS -H "$auth" "$api?type=container&q=$name&limit=50&page=$page")
             [ "$(printf '%s' "$json" | jq length)" -gt 0 ] || break
-            old="$old $(printf '%s' "$json" | jq -r --arg n "$name" \
-              '.[] | select(.name == $n and .version != "latest" and (.version | startswith("sha256:") | not)) | .version')"
+            old="$old $(printf '%s' "$json" | jq -r --arg n "$name" --arg tag "$TAG" \
+              '.[] | select(.name == $n and .version != "latest" and .version != $tag and (.version | startswith("sha256:") | not)) | .version')"
             page=$((page + 1))
           done
           for version in $old; do
@@ -82,6 +96,23 @@ jobs:
           echo "Registry tags of $name: $(curl -fsS -H "$auth" "$api?type=container&q=$name&limit=50" \
             | jq -r --arg n "$name" '[.[] | select(.name == $n) | .version | select(startswith("sha256:") | not)] | join(" ")')"
 
+      # The same image to GitHub, after Forgejo: a failure here doesn't affect the deploys.
+      - name: Push to GitHub
+        env:
+          GHCR_TOKEN: ${{ secrets.GHCR_TOKEN }}
+        run: |
+          set -eu
+          if [ -z "$GHCR_TOKEN" ]; then
+            echo "No GHCR_TOKEN secret: the push to GitHub is skipped."
+            exit 0
+          fi
+          echo "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+          for tag in "$TAG" latest; do
+            docker tag "$IMAGE:latest" "$GHCR_IMAGE:$tag"
+            docker push "$GHCR_IMAGE:$tag"
+          done
+          docker logout ghcr.io
+
       # Runs even if a step above failed. Leaves only this project's new :latest
       # image; containers, volumes and other projects' tagged images are not touched.
       - name: Clean up
@@ -89,8 +120,8 @@ jobs:
         run: |
           repo="${IMAGE%:latest}"
           df -h / | tail -n 1 | awk '{print "Disk before: " $3 " used, " $4 " free"}'
-          # Other tags of this image (commit hashes, older builds).
-          docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo" | while read -r ref; do
+          # Other tags of this image (versions, the names for GitHub); the image itself stays as :latest.
+          { docker image ls --format '{{.Repository}}:{{.Tag}}' "$repo"; docker image ls --format '{{.Repository}}:{{.Tag}}' "$GHCR_IMAGE"; } | while read -r ref; do
             if [ "$ref" != "$repo:latest" ] && docker image rm "$ref" >/dev/null 2>&1; then echo "Removed $ref"; fi
           done
           # The previous :latest and the test stage, both left untagged.

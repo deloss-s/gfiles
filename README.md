@@ -108,9 +108,15 @@ folder needs no source code. Update with `docker compose up -d --build`. The Doc
 
 **Forgejo pipeline.** [.forgejo/workflows/build.yml](.forgejo/workflows/build.yml) runs on every push to `main`
 (pushes that only touch docs, `.env.example` or the deploy workflow are skipped) and by hand (Actions → build → Run
-workflow). It never deploys. It builds the image and pushes it to the Forgejo registry as
-`git.home.delosss.net/kamil/gfiles:latest` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`), deletes every other tag of the
-image from the registry, then leaves only the new image on the runner host: old images, test and build leftovers, the
+workflow). It never deploys. It builds the image once, tags it with the version (`<VERSION>-<commit>`, e.g.
+`1.1.0-8c3315a`) and `latest`, and pushes both tags to two registries:
+
+- Forgejo, `git.home.delosss.net/kamil/gfiles` (secrets `REGISTRY_USER`, `REGISTRY_TOKEN`): only the newest image is
+  kept, older tags are deleted;
+- GitHub, `ghcr.io/deloss-s/gfiles` (secret `GHCR_TOKEN`, a classic token with `write:packages`; skipped without it):
+  every version is kept.
+
+Then it leaves only the new image on the runner host: old images, test and build leftovers, the
 build cache and the base images of the build are removed.
 
 [.forgejo/workflows/deploy.yml](.forgejo/workflows/deploy.yml) (Actions → deploy → Run workflow, enter a server IP or
@@ -121,8 +127,8 @@ else.
 
 The home server's deploy lives in the [docker](https://git.home.delosss.net/kamil/docker) repo, stack
 `proxmox/docker-vm-2/gfiles`: its deploy pulls `:latest`, recreates the container and removes the old image. The stack
-folder on the server is `/linux-all/selfhosted/docker/gfiles`; its `.env` is written by hand and stays there. Only
-`:latest` exists, so there is no rollback to an older build.
+folder on the server is `/linux-all/selfhosted/docker/gfiles`; its `.env` is written by hand and stays there. To roll
+back, point the stack to an older version on GitHub, e.g. `ghcr.io/deloss-s/gfiles:1.1.0-8c3315a`.
 
 Like filebrowser-quantum, the container refuses to start if the files folder has no `.mount_ok` file
 (protection against writing into an empty mount point).

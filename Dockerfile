@@ -9,6 +9,8 @@ RUN CGO_ENABLED=0 go vet ./... && \
     CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -X main.commit=${COMMIT}" -o /out/gfiles .
 
 FROM alpine:3.22
+# Links the package on GitHub to the repository
+LABEL org.opencontainers.image.source=https://github.com/deloss-s/gfiles
 # ffmpeg: video previews in the grid; libarchive-tools: bsdtar for archives
 RUN apk add --no-cache ca-certificates tzdata wget ffmpeg libarchive-tools && mkdir -p /data
 COPY --from=build /out/gfiles /usr/local/bin/gfiles
